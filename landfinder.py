@@ -1338,26 +1338,53 @@ def crawl_landwatch_one(br, store, st, a, kind="land"):
     return total_new
 
 
-def screen_area():
-    """Usable desktop size on macOS (falls back to a 1440x900 screen)."""
+DISPLAYS_JS = """ObjC.import("AppKit"); var s=$.NSScreen.screens, H=s.objectAtIndex(0).frame.size.height, o=[];
+for (var i=0;i<s.count;i++){var c=s.objectAtIndex(i), v=c.visibleFrame;
+ o.push([c.localizedName.js, v.origin.x, H-(v.origin.y+v.size.height), v.size.width, v.size.height].join("\\t"))}
+o.join("\\n")"""
+
+
+def displays():
+    """Each display's usable area as (name, x, y, w, h), in the top-left-origin coordinates Chrome's
+    --window-position uses; the main display comes first. Falls back to one 1440x900 screen."""
     try:
-        out = subprocess.run(["osascript", "-e", 'tell application "Finder" to get bounds of window of desktop'],
-                             capture_output=True, text=True, timeout=10).stdout
-        x0, y0, x1, y1 = [int(v) for v in out.replace(" ", "").split(",")]
-        return x1 - x0, y1 - y0
+        out = subprocess.run(["osascript", "-l", "JavaScript", "-e", DISPLAYS_JS],
+                             capture_output=True, text=True, timeout=10).stdout.strip()
+        found = []
+        for line in out.splitlines():
+            name, *nums = line.split("\t")
+            found.append((name,) + tuple(int(float(v)) for v in nums))
+        if found:
+            return found
     except Exception:
-        return 1440, 900
+        pass
+    return [("screen", 0, 0, 1440, 900)]
 
 
-def tile_slots(n, area="right"):
-    """Grid of n small windows on the right half (or the full) screen, below the menu bar."""
-    sw, sh = screen_area()
-    top = 30
-    x0 = sw // 2 if area == "right" else 0
-    width, height = sw - x0, sh - top
+def pick_display(which="main"):
+    """main = the display with the menu bar; external = the first one that isn't the laptop's built-in screen;
+    a number = that display in displays() order. Returns (name, x, y, w, h)."""
+    ds = displays()
+    if which == "external":
+        ext = [d for d in ds if "built-in" not in d[0].lower()]
+        if not ext:
+            log("no external display found; using the main one")
+        return (ext or ds)[0]
+    if which.isdigit() and int(which) < len(ds):
+        return ds[int(which)]
+    return ds[0]
+
+
+def tile_slots(n, area="right", display="main"):
+    """Grid of n small windows on the right half (or the whole) of one display, below the menu bar."""
+    name, dx, dy, sw, sh = pick_display(display)
+    top = dy + 30 if dy == 0 and area != "full" else dy  # visibleFrame already excludes a shown menu bar
+    x0 = dx + (sw // 2 if area == "right" else 0)
+    width, height = dx + sw - x0, dy + sh - top
     cols = max(1, math.ceil(math.sqrt(n)))
     rows = math.ceil(n / cols)
     w, h = width // cols, height // rows
+    log("tiling %d Chrome windows %dx%d on %s" % (n, w, h, name))
     return [(x0 + (i % cols) * w, top + (i // cols) * h, w, h) for i in range(n)]
 
 
@@ -1367,7 +1394,7 @@ def run_pool(jobs, store, a):
     for j in jobs:
         q.put(j)
     n = max(1, min(a.workers, len(jobs)))
-    slots = [None] * n if a.hidden else tile_slots(n, a.tile)
+    slots = [None] * n if a.hidden else tile_slots(n, a.tile, a.display)
     total = len(jobs)
     done = [0]
 
@@ -2507,7 +2534,9 @@ def main():
     ap.add_argument("--provinces", help="Kijiji provinces, e.g. nova-scotia,saskatchewan (default: all)")
     ap.add_argument("--workers", type=int, default=4, help="Chrome windows scraping in parallel")
     ap.add_argument("--tile", choices=["right", "full"], default="right",
-                    help="tile the windows over the right half (default) or the whole screen")
+                    help="tile the windows over the right half (default) or the whole display")
+    ap.add_argument("--display", default="main",
+                    help="where the windows go: main (default), external, or a display number (0 = main)")
     ap.add_argument("--hidden", action="store_true", help="no visible windows: one per worker, minimized to the Dock")
     ap.add_argument("--headless", action="store_true", help="fully headless Chrome (more likely to get blocked)")
     ap.add_argument("--delay", type=float, default=2.5, help="base seconds between page loads")

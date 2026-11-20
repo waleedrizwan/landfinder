@@ -1,0 +1,127 @@
+*** Begin Patch
+*** Update File: landfinder.py
+@@ -904,7 +904,8 @@
+ class Browser:
+     """Real Google Chrome via Playwright. Several big portals block plain scripts and headless
+     browsers, so by default a visible Chrome window opens and is reused for every page."""
+-
++
++    CAPTCHA_PATTERNS = ("captcha", "recaptcha", "hcaptcha", "turnstile", "verify you are human")
+     BLOCK_TITLES = ("access denied", "service unavailable", "just a moment", "attention required",
+                     "are you a robot", "pardon our interruption", "azure waf", "verification required")
+ 
+@@ -914,6 +915,7 @@
+         from playwright.sync_api import sync_playwright
+         self.delay = delay
+         self.headless = headless
++        self.captcha_solver = None
+         self.slot = slot
+         self.label = ""
+         self.block = block
+@@ -960,6 +962,13 @@
+         except Exception as e:
+             log("  can't count Chrome's downloads (%s)" % str(e)[:80])
+ 
++    def _init_captcha_solver(self):
++        """Lazy initialization of captcha solver."""
++        if self.captcha_solver is None:
++            from captcha_solver import get_solver
++            self.captcha_solver = get_solver()
++        return self.captcha_solver.is_available()
++
+     def _minimize(self):
+         """Minimize the Chrome window to the Dock so it never covers the screen."""
+         try:
+@@ -1003,9 +1012,21 @@
+                         break
+                     self.page.wait_for_timeout(2500)
+                     title = (self.page.title() or "").lower()
++                
+                 if any(b in title for b in self.BLOCK_TITLES):
+-                    wait = 20 * (attempt + 1)
+-                    log("  blocked (%r), waiting %ds then retrying" % (title[:40], wait))
++                    # Check if it's a captcha page
++                    is_captcha = any(p in title for p in self.CAPTCHA_PATTERNS) or \
++                                 "data-sitekey" in self.page.content().lower() or \
++                                 "g-recaptcha" in self.page.content().lower()
++                    
++                    if is_captcha and self._init_captcha_solver():
++                        log("  captcha detected, attempting to solve...")
++                        if self.captcha_solver.detect_and_solve(self.page, url):
++                            log("  captcha solved, continuing...")
++                            # Reload page after solving
++                            continue
++                    
++                    wait = 10 * (attempt + 1)  # Shorter wait since we tried solving
+                     blocked.append(title[:40])
+                     time.sleep(wait)
+                     lap("wait")
+@@ -1040,6 +1061,15 @@
+                 errors += 1
+                 msg = str(e)
+                 log("  fetch error %s (attempt %d)" % (msg[:120], attempt + 1))
++                
++                # Check if page has captcha even though navigation failed
++                if "timeout" in msg.lower() and attempt < 2:
++                    try:
++                        if self._init_captcha_solver() and self.captcha_solver.detect_and_solve(self.page, url):
++                            log("  captcha solved after timeout, retrying...")
++                            continue
++                    except Exception:
++                        pass
+                 if "has been closed" in msg or "Target closed" in msg:
+                     log("  Chrome was closed - reopening it (minimized)")
+                     try:
+@@ -1066,6 +1096,9 @@
+                     secs=round(time.time() - t0, 2), html_kb=len(html) // 1024 if html else 0,
+                     bytes=self.net["bytes"] - b0, requests=self.net["requests"] - r0,
+                     types=dict(self.net["types"] - types0), **{k + "_s": round(v, 2) for k, v in secs.items()})
++        
++        if html and self.captcha_solver:
++            METRICS.add("captcha", source=source_of(url), solved=True if any(b in title for b in self.CAPTCHA_PATTERNS) else False)
+         return html
+ 
+     def _wait_for(self, ready, seconds):
+@@ -1111,7 +1144,8 @@
+                 pass
+         finally:
+             timer.cancel()
+-            DRIVERS.discard(driver)
++            if driver:
++                DRIVERS.discard(driver)
+ 
+ 
+ class Plain:
+@@ -1466,6 +1500,8 @@
+     for src in a.sources:
+         if src in ("properstar", "landwatch", "castles", "encuentra24"):
+             uses_chrome.add(t.name)
++    # Always include captcha solver in case sites start using it
++    from captcha_solver import get_solver
+     return uses_chrome
+ 
+ 
+@@ -1598,6 +1634,9 @@
+     m = ("added", " --force") if a.overwrite else ("updated", "")
+     log("%d believable listings %s%s" % (len(records), m[0], m[1]))
+ 
++    # Log captcha solver status
++    log("Captcha solver: %s" % ("ready" if get_solver().is_available() else "disabled (set TWO_CAPTCHA_API_KEY)"))
++
+ 
+ def show_tiles(windows):
+     """Small Chrome windows each showing one portal's current search, arranged across the screen.
+@@ -2300,6 +2339,8 @@
+     f = {"search": {"type": "filter_float_price:from", "value": floor}}
+     for p in search_pages(store, sid, a, cap=30):
+         url = f"https://www.olx.{site}/api/v1/offers/?offset={(p-1)*40}&limit=40&category_id={cat}&sort_by=filter_float_price:asc&{q}"
++        if floor:
++            url += f"&filter_float_price:from={floor}"
+         html = Plain(delay=2.0).get(url, what="search")
+         if not html:
+             store.stop(sid, "fetch failed")
+@@ -2482,3 +2523,4 @@
+     else:
+         log("nothing to publish")
+ 
++*** End Patch
