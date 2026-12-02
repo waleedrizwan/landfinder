@@ -1,6 +1,7 @@
-"""US states (LandWatch, Zillow) are searched in price slices up to --reach, an equal share of listings from each,
-so a state's results aren't only its cheapest desert parcels."""
+"""A search is spread over price slices up to --reach, an equal share of listings from each, so a state's results aren't
+only its cheapest desert parcels; --more takes a place further; and a blocked page is never the end of the results."""
 import re
+from collections import Counter
 from types import SimpleNamespace
 
 import pytest
@@ -9,8 +10,10 @@ import requests
 from landfinder import paths
 from landfinder.listings.store import Store
 from landfinder.monitor import STOP
-from landfinder.scrape.search import crawl_sliced, price_slices, slice_count
+from landfinder.scrape.search import (MORE_DEFAULT, crawl_sliced, parse_more, price_slices, search_id, search_limits, search_pages,
+                                      slice_count)
 from landfinder.sources import zillow
+from landfinder.sources.kijiji import crawl_kijiji
 from landfinder.sources.landwatch import crawl_landwatch_one, landwatch_url
 from landfinder.sources.zillow import crawl_zillow_one, zillow_url
 from conftest import RATES
@@ -126,7 +129,6 @@ def test_landwatch_reach_option(store):
 
 def test_landwatch_resumes_where_it_stopped(store):
     site = FakeLandWatch(range(1000, 1_000_000, 20))
-    STOP.clear()
     real_get, calls = site.get, []
 
     def get(url, **kw):
@@ -243,6 +245,62 @@ def test_page_cap_is_shared_out_so_the_dear_slices_are_reached(store):
                  "price": None if k else float(band[0] + p), "currency": "USD", "acres": 5.0, "lat": None, "lon": None,
                  "url": "https://x/%d-%d-%d" % (band[0], p, k)} for k in range(40)], 100000, 40
     crawl_sliced(store, "olx poland", args(), "land", lambda band, p: "https://x/%d-%d/%d" % (band + (p,)), load, 40)
-    per_band = __import__("collections").Counter(bands[1:])
+    per_band = Counter(bands[1:])
     assert len(per_band) == 20 and set(per_band.values()) == {2}  # 30 pages -> two for each of the 20 slices
     assert store.searches["olx poland"]["stop"] == "page cap"
+
+
+# ---- --more: places searched deeper than --listings (California by default)
+
+def test_parse_more():
+    assert parse_more("california=2000, Texas=1000") == {"california": 2000, "texas": 1000}
+    assert parse_more("") == {}
+    assert parse_more(MORE_DEFAULT)["california"] >= 1000
+    with pytest.raises(ValueError):
+        parse_more("california")
+
+
+def test_limits_scale_for_a_boosted_place_on_every_site():
+    a = args(more={"california": 2000})
+    assert search_limits("landwatch california", a) == (2000, 240)
+    assert search_limits("zillow california", a) == (2000, 240)
+    assert search_limits("landwatch california houses", a, "houses") == (480, 240)
+
+
+def test_other_places_keep_the_defaults():
+    a = args(more={"california": 2000})
+    assert search_limits("landwatch texas", a) == (250, 30)
+    assert search_limits("landwatch texas houses", a, "houses") == (60, 30)
+    assert search_limits("landwatch california", args(more={})) == (250, 30)
+    assert search_limits("landwatch california", SimpleNamespace(listings=250, house_listings=60, pages=30)) == (250, 30)
+
+
+def test_a_boost_below_the_default_changes_nothing():
+    assert search_limits("landwatch california", args(more={"california": 100})) == (250, 30)
+
+
+def test_search_pages_goes_past_the_normal_page_cap(store):
+    a = args(more={"california": 2000})
+    assert len(list(search_pages(store, "landwatch california", a))) == 240
+    assert len(list(search_pages(store, "landwatch nevada", a))) == 30
+
+
+# ---- a page with no listing data is a block or a new layout, not the end of the results: it stays unmarked, so a rerun retries it
+
+OLD_ARGS = SimpleNamespace(pages=5, listings=100, house_listings=100)  # without --reach or --more
+
+
+@pytest.mark.parametrize("page", [
+    "<html><body>Please verify you are human</body></html>",  # a bot check, served with HTTP 200
+    '<html><script id="__NEXT_DATA__" type="application/json">{"props": {"pageProps": {}}}</script></html>',  # a new layout
+])
+def test_kijiji_page_without_listings_is_retried(store, page):
+    crawl_kijiji(SimpleNamespace(get=lambda url: page), store, {"ontario": "k0l9004"}, OLD_ARGS)
+    for s in (store, Store()):  # the rerun reads what the first run saved
+        assert s.done == set() and s.searches[search_id("kijiji", "ontario", "land")]["stop"] == "fetch failed"
+
+
+def test_landwatch_bot_check_is_retried(store):
+    page = "<html><head><title>Just a moment</title></head><body><p>Verifying you are human</p></body></html>"
+    crawl_landwatch_one(SimpleNamespace(get=lambda url, **kw: page), store, "texas", OLD_ARGS)
+    assert store.done == set() and store.searches["landwatch texas"]["stop"] == "fetch failed"

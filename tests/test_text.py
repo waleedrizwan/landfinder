@@ -1,8 +1,6 @@
-"""Number and area parsing, currency conversion."""
+"""Numbers and land areas read out of text."""
 import pytest
 
-from landfinder.listings.flags import placeholder_price
-from landfinder.listings.fx import to_usd
 from landfinder.text import ACRE_M2, acres_from_text, num
 
 
@@ -28,33 +26,29 @@ def test_num(raw, expected):
     ("Terrain à vendre de 1,140 hectare", 1.14 * 2.4710538),
     # but an English thousands separator stays a thousands separator
     ("1,140 hectares of farmland", 1140 * 2.4710538),
+    # and "1,000 acres" is a thousand even next to a French or Spanish word, or one that looks like it ("LA")
+    ("Terre à vendre, 1,000 acres", 1000),
+    ("Land 2,500 acres near Baton Rouge, LA", 2500),
+    ("Ranch near La Junta, CO - 2,500 acres", 2500),
+    ("Rolling terrain, 1,500 acres ranch", 1500),
+    ("1,250 acres terrain", 1250),
+    # fractions
+    ("1/4 acre lot", 0.25), ("1/2 acre lot", 0.5), ("3/4 acre", 0.75), ("1 1/2 acres", 1.5), ("2 1/2 acres", 2.5),
 ])
 def test_acres_from_text(text, acres):
     assert acres_from_text(text) == pytest.approx(acres)
 
 
+@pytest.mark.parametrize("text, m2", [  # a dot groups thousands in m²: no plot is 1.25 m²
+    ("1.250 m²", 1250), ("10.000 m2", 10000), ("12.500 m2", 12500),
+    ("Terreno 1.250 m²", 1250), ("Terreno de 1.250 m²", 1250), ("Terreno de 1.250 m² com água", 1250),
+    ("Terreno 1.500 m2 en venta", 1500), ("parcela 20.000 m2 en venta", 20000), ("12.000 m2 terreno", 12000),
+    ("Terreno edificabile 3.500 m2", 3500), ("Terreno 12.500 m2 à vendre", 12500), ("Terrain 1.250,00 m²", 1250),
+])
+def test_dot_thousands_in_square_metres(text, m2):
+    assert acres_from_text(text) == pytest.approx(m2 / ACRE_M2)
+
+
 @pytest.mark.parametrize("text", [None, "", "Lot for sale, great views", "0 acres"])
 def test_acres_from_text_none(text):
     assert acres_from_text(text) is None
-
-
-def test_to_usd(rates):
-    assert to_usd(100, "USD", rates) == 100
-    assert to_usd(140, "CAD", rates) == pytest.approx(100)
-    assert to_usd(7_500_000, "pyg", rates) == pytest.approx(1000)  # currency code is case-insensitive
-    assert to_usd(50, None, rates) == 50  # no currency means USD
-
-
-def test_to_usd_unknown_or_missing(rates):
-    assert to_usd(100, "XYZ", rates) is None
-    assert to_usd(None, "USD", rates) is None
-    assert to_usd(float("nan"), "USD", rates) is None
-    assert to_usd(float("inf"), "USD", rates) is None
-
-
-@pytest.mark.parametrize("price, expected", [
-    (None, False), (50, True), (100, True), (101, False), (2500, False),
-    (1111, True), (99999, True), (1234, True), (123456, True), (1500.5, False),
-])
-def test_placeholder_price(price, expected):
-    assert placeholder_price(price) is expected

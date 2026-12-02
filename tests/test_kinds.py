@@ -1,6 +1,6 @@
-"""b040: places, streets, brokers and nearby castles were tagged as castles (seen on the site's Castles filter).
-Castles now come from titles only, address titles don't count, a lone castle word is a place, and Properstar's
-castle subtype needs CASTLE_MIN_M2 of floor space unless the title says castle."""
+"""What a listing is: places, streets, brokers and nearby castles aren't castles. They come from titles only, address
+titles don't count, a lone castle word is a place, and Properstar's castle subtype needs CASTLE_MIN_M2 of floor space
+unless the title says castle."""
 import pytest
 
 from landfinder.listings.check import finalize

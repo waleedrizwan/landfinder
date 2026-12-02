@@ -14,6 +14,10 @@ FIXTURES = os.path.join(ROOT, "tests", "fixtures")
 # Fixed exchange rates (units per USD, like open.er-api.com) so tests never touch the network.
 RATES = {"USD": 1.0, "CAD": 1.4, "EUR": 0.9, "PYG": 7500.0, "PLN": 4.0, "JPY": 150.0}
 
+# the fields of a row in site/data.json (see the comment at the top of the script in templates/site.html)
+(PER_ACRE, PRICE, ACRES, CC, REGION, TITLE, SRC, FLAGS, URL, LAT, LON, ORIG, TYPE, TOWN, OWN_PRICE, CUR, TAGS, PROV, SIMILAR, BLURB,
+ DEAL, DEAL_USD, DEAL_N) = range(23)
+
 
 def fixture_html(name):
     with open(os.path.join(FIXTURES, name), encoding="utf-8") as f:

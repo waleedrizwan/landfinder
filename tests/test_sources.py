@@ -6,9 +6,10 @@ import pytest
 from landfinder.listings.places import town
 from landfinder.scrape.search import MIN_PRICE
 from landfinder.sources.homes import HOMES_PREFECTURES, homes_url, parse_homes
-from landfinder.sources.ieichiba import yen
-from landfinder.sources.kijiji import parse_kijiji
+from landfinder.sources.ieichiba import jp_acres, yen
+from landfinder.sources.kijiji import kijiji_acres, parse_kijiji
 from landfinder.sources.landwatch import landwatch_full_description, parse_landwatch
+from landfinder.sources.mercadolibre import meli_acres, parse_meli
 from landfinder.sources.properstar import parse_properstar, properstar_url
 from landfinder.sources.realtor import parse_realtor, realtor_acres
 from landfinder.text import ACRE_M2
@@ -91,6 +92,11 @@ def test_kijiji_without_next_data():
     assert parse_kijiji("<html><body></body></html>", "ontario") == (None, None)  # blocked page, not an empty one
 
 
+def test_kijiji_acres_from_the_description():
+    ad = dict(title="Terreno", description="Terreno de 12.000 m2 en venta", attributes={})
+    assert kijiji_acres(ad) == pytest.approx(12000 / ACRE_M2)
+
+
 def castle_page(listings, total):
     state = {"search": {"results": {"total": total, "listings": listings}}}
     return "<script>window.__INITIAL_STATE__ = %s;</script>" % json.dumps(state)
@@ -158,6 +164,36 @@ def test_homes_house_kind_and_empty_or_blocked_pages():
 ])
 def test_yen(text, value):
     assert yen(text) == value
+
+
+@pytest.mark.parametrize("text, m2", [
+    ("建物面積 80㎡ 土地面積 200㎡", 200), ("建物面積：80㎡ 土地面積：200㎡", 200), ("建物面積 80㎡ 土地面積 500㎡", 500),  # the land, not the building
+    ("建物面積 80㎡ 築30年", None), ("延床面積 80㎡ 築30年", None), ("延床面積 95㎡", None),  # only a building
+])
+def test_jp_acres(text, m2):
+    assert jp_acres(text) == (pytest.approx(m2 / ACRE_M2) if m2 else None)
+
+
+@pytest.mark.parametrize("attrs, acres", [
+    ("3 hab | 500 m² totales", 500 / ACRE_M2), ("3 habitaciones | 500 m² totales", 500 / ACRE_M2),
+    ("161 m² cubiertos | 3 habitaciones | 1.000 m² totales", 1000 / ACRE_M2),
+    ("1.5 ha totales", 1.5 * 2.4710538), ("0.25 ha totales", 0.25 * 2.4710538),  # Mexico writes a decimal point
+    # bedrooms aren't hectares, and the built area isn't the lot
+    ("2 hab", None), ("2 habitaciones", None), ("3 hab. | 2 baños", None), ("3 habitaciones | 2 baños", None),
+    ("161 m² cubiertos | 3 habitaciones", None), ("161 m² cubiertos | 2 hab | 4 hall", None),
+])
+def test_meli_acres(attrs, acres):
+    assert meli_acres(attrs) == (pytest.approx(acres) if acres else None)
+
+
+def test_meli_house_without_a_lot_size():
+    res = {"polycard": {"metadata": {"url": "articulo.mercadolibre.com.ar/MLA-1"}, "components": [
+        {"type": "price", "price": {"current_price": {"value": 100000, "currency": "USD"}}},
+        {"type": "title", "title": {"text": "Casa"}},
+        {"type": "attributes_list", "attributes_list": {"texts": ["161 m² cubiertos", "3 habitaciones"]}}]}}
+    st = {"results": [res], "pagination": {"page_count": 1}}
+    page = "_n.ctx.r=" + json.dumps({"appProps": {"pageProps": {"initialState": st}}})
+    assert parse_meli(page, "ar", kind="houses")[0][0]["acres"] is None
 
 
 def test_homes_url():

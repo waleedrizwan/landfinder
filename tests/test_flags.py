@@ -2,7 +2,7 @@
 import pytest
 
 from landfinder.listings.check import finalize
-from landfinder.listings.flags import believable_flags
+from landfinder.listings.flags import believable_flags, flag, placeholder_price
 from landfinder.output.site import site_codes
 from landfinder.sources.landwatch import landwatch_card, landwatch_full_description, parse_landwatch
 from conftest import fixture_html
@@ -95,6 +95,20 @@ def test_other_house_sections_are_flagged(rates):
     assert believable_flags(r["flags"])  # shown when you pick House on the site
 
 
+def test_the_metro_area_is_not_a_price_per_metre():
+    flags = flag({"title": "Lot 20 min from the Metro area", "description": "", "price_usd": 5000, "acres": 1,
+                  "usd_per_acre": 5000, "source": "craigslist"})
+    assert "per m2" not in flags and believable_flags(flags)
+
+
+@pytest.mark.parametrize("price, expected", [
+    (None, False), (50, True), (100, True), (101, False), (2500, False),
+    (1111, True), (99999, True), (1234, True), (123456, True), (1500.5, False),
+])
+def test_placeholder_price(price, expected):
+    assert placeholder_price(price) is expected
+
+
 def test_very_low_price_per_acre_is_checked(rates):
     # $4/acre is usually a wrong area; listings that already have a warning don't get this one too
     assert flags_for(rates, price=4000, acres=1000.0) == "check: under $10/acre"
@@ -104,6 +118,15 @@ def test_very_low_price_per_acre_is_checked(rates):
 def test_kijiji_reparses_area_from_text(rates):
     r = finalize(rec(source="kijiji", currency="CAD", price=30000, acres=None, title="Wooded lot, 2.5 acres"), rates)
     assert r["acres"] == 2.5
+
+
+@pytest.mark.parametrize("title, acres, more", [
+    ("1/4 acre lot", 0.25, {}),  # no price at all
+    ("1/4 acre lot", 0.25, {"price": 40000, "currency": "CAD"}),
+    ("1/2 acre lot near lake", 0.5, {"price": 50000, "currency": "USD"}),
+])
+def test_kijiji_keeps_a_fraction_of_an_acre(rates, title, acres, more):
+    assert finalize(dict(source="kijiji", title=title, description="", acres=acres, **more), rates)["acres"] == acres
 
 
 # --- down payments and monthly payments entered as the price (LandWatch) ---

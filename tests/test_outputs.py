@@ -1,24 +1,20 @@
 """build_outputs: the cross-listing checks, de-duplication, results.csv, report.html and the static site."""
-import csv, json, os, re
+import csv, glob, json, os
 from datetime import datetime, timedelta
 
 import pytest
 
 from landfinder import paths
 from landfinder.listings.check import finalize
-from landfinder.listings.deals import DEAL_COMPS, DEAL_MIN_COMPS, deal_scores
-from landfinder.listings.duplicates import collapse_similar, same_title
 from landfinder.output import site
 from landfinder.output.report import COLS, build_outputs
 from landfinder.output.site import BLURB_CHARS, build_site, site_blurb
 from landfinder.sources.kijiji import parse_kijiji
 from landfinder.sources.landwatch import parse_landwatch
 from landfinder.sources.properstar import parse_properstar
-from conftest import FakeStore, fixture_html
+from conftest import CC, CUR, FLAGS, OWN_PRICE, PRICE, TAGS, TOWN, TYPE, URL, FakeStore, fixture_html
 
 NOW = datetime(2026, 10, 22, 6, 30)
-# site/data.json row fields (see the comment at the top of the script in templates/site.html)
-PER_ACRE, PRICE, ACRES, CC, REGION, TITLE, SRC, FLAGS, URL, LAT, LON, ORIG, TYPE, TOWN, OWN_PRICE, CUR, TAGS, PROV, SIMILAR, BLURB, DEAL, DEAL_USD, DEAL_N = range(23)
 
 
 def stamp(days_ago=0):
@@ -137,20 +133,6 @@ def test_report_html_has_the_data(built):
     assert "pid/428586497" in report
 
 
-def test_same_title():
-    cut = "Lot (PID 70257423) Old Port Medway Road Beach Meadows, Nova Scot"
-    full = "(PID 70257423) Old Port Medway Road Beach Meadows, Nova Scotia"
-    norm = lambda s: re.sub(r"[^a-z0-9]", "", re.sub(r"^\s*lot\b", "", s.lower()))
-    assert same_title(norm(cut), cut, norm(full), full, "kijiji")
-    assert same_title(norm(full), full, norm(cut), cut, "kijiji")
-    # a short generic title is not a cut-off copy of a longer, different one
-    short, other = "$45,000 - Residential Lot for sale", "$45,000 - Residential Lot for sale in St-Joachim"
-    assert not same_title(norm(short), short, norm(other), other, "kijiji")
-    # the 64-character cut-off is a Kijiji thing only
-    assert not same_title(norm(cut), cut, norm(full), full, "properstar")
-    assert same_title("abc", "ABC", "abc", "abc", "properstar")
-
-
 def castle_records():
     """Two French castles (from Properstar's castle search) among 20 ordinary French plots."""
     recs = [{"source": "properstar", "country": "FR", "region": "Bourgogne", "title": "Plot %d" % i, "description": "",
@@ -175,26 +157,9 @@ def test_castles_are_tagged_and_dont_skew_the_land_checks(workdir):
     assert all(r[FLAGS] == "" for r in rows if "castle" not in r[URL])  # a building's price/m2 doesn't flag the plots
 
 
-def test_collapse_folds_realtor_and_kijiji_by_mls_number():
-    # Kijiji's REALTOR.ca feed writes the lot under the seller's title; REALTOR.ca gives its address. Same MLS number: one parcel.
-    kijiji = {"source": "kijiji", "country": "CA", "price_usd": 2143.0, "title": "Affordable building lot in Sydney Mines!",
-              "region": "Sydney Mines, NS, B1V3C8", "description": "Great lot, close to amenities. (id:24493) MLS# 202627276",
-              "acres": None, "lat": None, "lon": None, "flags": []}
-    realtor = {"source": "realtor", "country": "CA", "price_usd": 2143.0, "title": "Lot 276 Yorke Street",
-               "region": "Sydney Mines, NS, B1V3C8", "description": "Vacant Land | 0.0534 ac|under 1/2 acre | MLS® 202627276",
-               "acres": 0.0534, "lat": 46.23, "lon": -60.21, "flags": []}
-    other = {"source": "realtor", "country": "CA", "price_usd": 2143.0, "title": "Lot 277 Yorke Street",
-             "region": "Sydney Mines, NS, B1V3C8", "description": "Vacant Land | 0.0534 ac | MLS® 202627277",
-             "acres": 0.0534, "lat": 46.24, "lon": -60.22, "flags": []}
-    out = collapse_similar([kijiji, realtor, other])
-    assert [r["title"] for r in out] == ["Lot 276 Yorke Street", "Lot 277 Yorke Street"]  # the fuller REALTOR.ca record stands for both
-    assert out[0]["similar"] == 1 and out[1]["similar"] == 0
-
-
 def test_site_data_is_split_into_files_cloudflare_accepts(workdir, rates, monkeypatch):
     """Cloudflare Pages refuses a file over 25 MiB: past a size, rows go to data-2.json... listed in data.json.
     data.json holds the cheapest, and index.html names the other files so the page fetches them alongside it."""
-    import glob
     monkeypatch.setattr(site, "SITE_PART_BYTES", 2000)
     monkeypatch.setattr(site, "SITE_FIRST_BYTES", 1000)
     recs = [finalize({"source": "landwatch", "country": "US", "region": "Deming, NM", "title": "Lot %d" % i,
@@ -233,63 +198,19 @@ def test_site_blurb():
     assert site_blurb({"source": "zillow", "title": "0 Main St", "description": "Lot / Land for sale | 12 hours ago | 1 acres lot"}) == "Listed 12 hours ago · 1 acres lot"
 
 
-def deal_market(n=48):
-    """n believable plots around one spot in Tennessee at ~$10,000 x acres^0.6, 1 to 10 acres, a few percent apart."""
-    recs = []
-    for i in range(n):
-        acres = (1, 2, 5, 10)[i % 4]
-        recs.append({"source": "landwatch", "country": "US", "title": "Lot %d" % i, "flags": "", "type": "vacant land",
-                     "price_usd": 10000 * acres ** 0.6 * (0.8, 0.9, 1.0, 1.1, 1.25)[i % 5], "acres": acres,
-                     "lat": 35.5 + (i % 6) * 0.03, "lon": -85.2 + (i // 6) * 0.03, "url": "https://example.com/%d" % i})
-    return recs
-
-
-def deal_listing(name, frac, acres=2, **kw):
-    """A 2-acre plot in the middle of deal_market() at frac of its typical price."""
-    return dict({"source": "landwatch", "country": "US", "title": name, "flags": "", "type": "vacant land",
-                 "price_usd": 10000 * acres ** 0.6 * frac, "acres": acres, "lat": 35.58, "lon": -85.13,
-                 "url": "https://example.com/" + name}, **kw)
-
-
-def test_deal_scores_tags_steals_and_good_deals_against_nearby_land():
-    picks = [deal_listing("steal", 0.2), deal_listing("good", 0.35), deal_listing("fair", 0.9),
-             deal_listing("too-cheap-to-trust", 0.03),  # a per-m2 price or a wrong area, not a bargain
-             deal_listing("flagged", 0.2, flags="lease/rental"), deal_listing("house", 0.2, type="house"),
-             deal_listing("big-steal", 0.2, acres=10)]  # its comparables are scaled to 10 acres, not compared per acre
-    recs = deal_market() + picks
-    deal_scores(recs)
-    got = {r["title"]: r["deal"] for r in picks}
-    assert got == {"steal": "steal", "good": "good deal", "fair": "", "too-cheap-to-trust": "", "flagged": "",
-                   "house": "", "big-steal": "steal"}
-    steal = picks[0]
-    assert steal["deal_n"] == DEAL_COMPS and 0.8 < 10000 * 2 ** 0.6 / steal["deal_usd"] < 1.25
-    assert picks[4]["deal_usd"] is None and picks[5]["deal_usd"] is None  # flagged listings and houses aren't scored
-    assert not any(r["deal"] for r in recs[:48])  # the ordinary market has no deals
-
-
-def test_deal_scores_are_deterministic_and_need_enough_comparables():
-    import random
-    recs = deal_market() + [deal_listing("steal", 0.2)]
-    first = {r["url"]: (r["deal"], r["deal_usd"]) for r in deal_scores([dict(r) for r in recs])}
-    for seed in range(3):  # the order listings come in doesn't change any verdict or typical price
-        shuffled = [dict(r) for r in recs]
-        random.Random(seed).shuffle(shuffled)
-        assert {r["url"]: (r["deal"], r["deal_usd"]) for r in deal_scores(shuffled)} == first
-    few = deal_market(DEAL_MIN_COMPS - 1) + [deal_listing("lonely", 0.2)]
-    deal_scores(few)
-    assert few[-1]["deal"] == "" and few[-1]["deal_usd"] is None
-    far = deal_market() + [deal_listing("far", 0.2, lat=36.9)]  # ~150 km north: nothing within reach
-    deal_scores(far)
-    assert far[-1]["deal_usd"] is None
-
-
-def test_site_rows_carry_the_deal_and_its_reason(workdir, rates):
-    recs = deal_market() + [deal_listing("steal", 0.2)]
-    for r in recs:
-        r.update(scraped_at="2026-11-10T10:00:00", price=r["price_usd"], currency="USD", region="Spencer, TN")
-    deal_scores(recs)
-    build_site(recs, rates)
-    rows = json.loads((workdir / "site" / "data.json").read_text())["rows"]
-    steal = next(r for r in rows if r[TITLE] == "steal")
-    assert steal[DEAL] == "S" and steal[DEAL_N] == DEAL_COMPS and steal[DEAL_USD] % 100 == 0
-    assert all(r[DEAL] == "" and r[DEAL_USD] is None and r[DEAL_N] is None for r in rows if r is not steal)
+@pytest.mark.parametrize("title, more", [
+    ("</script><img src=x onerror=alert(1)>", {"scraped_at": "2026-10-01T00:00:00"}),
+    ("</script><script>alert(1)</script>", {"scraped_at": "2099-01-01T00:00:00"}),
+    ("Lot </script><script>alert(document.cookie)</script>", {}),
+])
+def test_a_title_cannot_break_out_of_the_reports_script(workdir, title, more):
+    """report.html keeps its listings in a <script>: a scraped "</script>" used to end it and put the rest in the page."""
+    rec = dict({"source": "kijiji", "country": "CA", "region": "Halifax", "title": title, "description": "", "price": 50000,
+                "currency": "CAD", "acres": 2.0, "url": "https://www.kijiji.ca/v-land-for-sale/1"}, **more)
+    build_outputs(FakeStore([rec]), english=False)
+    page = (workdir / "report.html").read_text()
+    with open(os.path.join(paths.TEMPLATES, "report.html")) as f:
+        assert page.lower().count("</script>") == f.read().lower().count("</script>")
+    assert "<img src=x" not in page and "<script>alert" not in page
+    script = page[page.index("const D="):].split("</script>", 1)[0]
+    assert "alert(" in script and "let key=" in script  # the title is in the data, and the page's own code still follows it
