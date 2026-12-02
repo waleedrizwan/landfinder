@@ -5,7 +5,7 @@ from html import unescape
 from bs4 import BeautifulSoup
 
 from ..monitor import STOP, log
-from ..scrape.search import crawl_sliced, html_loader, search_id
+from ..scrape.search import crawl_sliced, html_loader, search_id, try_search
 from ..text import acres_from_text, num
 
 KIJIJI_PROVINCES = {
@@ -75,8 +75,9 @@ def crawl_kijiji(fetch, store, provinces, a, kinds=("land",)):
     jobs = [(k, prov, loc) for k in kinds for prov, loc in provinces.items()]
     for pi, (kind, prov, loc) in enumerate(jobs, 1):
         sid = search_id("kijiji", prov, kind)
-        total_new = crawl_sliced(store, sid, a, kind, lambda band, p: kijiji_url(prov, loc, p, kind, band),
-                                 html_loader(fetch, "kijiji", prov, kind, parse_kijiji), 40, currency="CAD")
+        total_new = try_search(store, sid, lambda: crawl_sliced(
+            store, sid, a, kind, lambda band, p: kijiji_url(prov, loc, p, kind, band),
+            html_loader(fetch, "kijiji", prov, kind, parse_kijiji), 40, currency="CAD"))
         if STOP.is_set():
             return
         log("kijiji     [%d/%d] %-28s +%d listings" % (pi, len(jobs), sid.split(" ", 1)[1], total_new))

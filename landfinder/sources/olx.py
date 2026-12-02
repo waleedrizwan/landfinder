@@ -3,7 +3,7 @@ import json, re
 from html import unescape
 
 from ..monitor import STOP, log
-from ..scrape.search import band_label, crawl_sliced, search_id
+from ..scrape.search import band_label, crawl_sliced, search_id, try_search
 from ..text import ACRE_M2, num
 
 # country -> (site, land-for-sale category id, ISO country, currency of the site's price filter, USD floor).
@@ -87,8 +87,9 @@ def crawl_olx(fetch, store, countries, a, rates, kinds=("land",)):
                 total = (p - 1) * 40 + len(recs)  # the last page
             return recs, total, len(recs)
         # the API stops at 1,000 results: 25 pages of 40
-        total_new = crawl_sliced(store, sid, a, kind, lambda band, p: olx_url(site, cat, p, band), load, 40,
-                                 max_pages=25, currency=cur, floor=int(usd_floor * rates.get(cur, 1)))
+        total_new = try_search(store, sid, lambda: crawl_sliced(
+            store, sid, a, kind, lambda band, p: olx_url(site, cat, p, band), load, 40,
+            max_pages=25, currency=cur, floor=int(usd_floor * rates.get(cur, 1))))
         if STOP.is_set():
             return
         log("olx        [%d/%d] %-28s +%d listings" % (i, len(jobs), sid.split(" ", 1)[1], total_new))

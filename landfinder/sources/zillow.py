@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 import requests
 
 from ..monitor import STOP, log
-from ..scrape.search import crawl_sliced, html_loader, search_id
+from ..scrape.search import crawl_sliced, html_loader, search_id, try_search
 from ..text import acres_from_text
 from .landwatch import US_STATES
 
@@ -81,5 +81,5 @@ def crawl_zillow(fetch, store, states, a):
     for i, st in enumerate(states, 1):
         if STOP.is_set():
             break
-        n = crawl_zillow_one(fetch, store, st, a)
+        n = try_search(store, search_id("zillow", st, "land"), lambda: crawl_zillow_one(fetch, store, st, a))
         log("zillow     [%d/%d] %-28s +%d listings" % (i, len(states), st, n))

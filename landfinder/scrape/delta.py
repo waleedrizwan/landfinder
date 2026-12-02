@@ -16,7 +16,7 @@ from ..sources.landwatch import LANDWATCH_READY, parse_landwatch
 from ..sources.properstar import PROPERSTAR_READY, parse_properstar
 from ..sources.zillow import ZILLOW_MIN_USD, crawl_zillow, zillow_page, zillow_url
 from .pool import BROWSER_CRAWLERS
-from .search import MIN_PRICE, REACH_DEFAULT, html_loader, search_id
+from .search import MIN_PRICE, REACH_DEFAULT, html_loader, search_id, try_search
 
 DELTA_PAGES = 8  # most newest-first pages a search reads; a search that reaches it had more new listings than that
 TRIAL = None  # the DeltaTrial of a --delta-trial run
@@ -130,8 +130,9 @@ def crawl_zillow_trial(fetch, store, states, a):
     for st in states:
         if STOP.is_set():
             return
-        TRIAL.search("zillow", st, lambda p, st=st: zillow_url(st, p, floor=ZILLOW_MIN_USD, ceil=TRIAL.reach - 1, sort="days"),
-                     html_loader(fetch, "zillow", st, "land", zillow_page))
+        try_search(store, search_id("zillow", st, "land"), lambda: TRIAL.search(
+            "zillow", st, lambda p: zillow_url(st, p, floor=ZILLOW_MIN_USD, ceil=TRIAL.reach - 1, sort="days"),
+            html_loader(fetch, "zillow", st, "land", zillow_page)))
     crawl_zillow(fetch, store, states, a)
 
 

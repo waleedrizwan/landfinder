@@ -2,7 +2,7 @@
 import json, re, time
 
 from ..monitor import STOP, log, note_block, page_title
-from ..scrape.search import MIN_PRICE, band_label, crawl_sliced, search_id
+from ..scrape.search import MIN_PRICE, band_label, crawl_sliced, search_id, try_search
 from ..text import ACRE_M2, num
 
 # The land-for-sale searches. Mercado Libre's other country sites make visitors sign in first.
@@ -114,8 +114,9 @@ def crawl_meli(fetch, store, countries, a, rates, kinds=("land",)):
             if p >= page_count:
                 total = (p - 1) * 48 + len(recs)  # the last page
             return recs, total, len(recs)
-        total_new = crawl_sliced(store, sid, a, kind, lambda band, p: meli_url(base, p, band), load, 48,
-                                 currency=cur, floor=int(MIN_PRICE * rates.get(cur, 1)))
+        total_new = try_search(store, sid, lambda: crawl_sliced(
+            store, sid, a, kind, lambda band, p: meli_url(base, p, band), load, 48,
+            currency=cur, floor=int(MIN_PRICE * rates.get(cur, 1))))
         if STOP.is_set():
             return
         log("mercadolibre [%d/%d] %-26s +%d listings" % (i, len(jobs), sid.split(" ", 1)[1], total_new))

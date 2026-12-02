@@ -4,6 +4,7 @@ import re
 from bs4 import BeautifulSoup
 
 from ..monitor import STOP, log, note_block, page_title
+from ..scrape.search import try_search
 from ..text import ACRE_M2, num
 
 # The listings are grouped in price bands, newest first; we take every live listing up to ¥100M (about $630k).
@@ -67,27 +68,35 @@ def parse_ieichiba(html):
     return out, len(cards)
 
 
+def crawl_ieichiba_band(fetch, store, sid, band):
+    total_new = 0
+    for p in range(1, 101):  # a band has a few hundred listings, 10 a page; it ends with an empty page
+        if STOP.is_set():
+            break
+        url = "https://www.ieichiba.com/tags/%s%s" % (band, "/page/%d" % p if p > 1 else "")
+        if url in store.done:
+            continue
+        html = fetch.get(url)
+        if not html:
+            store.stop(sid, "fetch failed")
+            break
+        recs, n = parse_ieichiba(html)
+        if not n and p == 1:  # the first page of a band always has cards: this is a block or error page
+            log("ieichiba %s: no listings on the first page (blocked?), skipping the band" % band)
+            note_block("ieichiba", "no data", url, page_title(html), "http")
+            store.stop(sid, "fetch failed")
+            break
+        total_new += store.page(sid, url, recs)
+        if not n:
+            store.stop(sid, "end of results")
+            break
+    return total_new
+
+
 def crawl_ieichiba(fetch, store, a):
     for i, band in enumerate(IEICHIBA_BANDS, 1):
-        sid, total_new = "ieichiba " + band, 0
-        for p in range(1, 101):  # a band has a few hundred listings, 10 a page; it ends with an empty page
-            if STOP.is_set():
-                return
-            url = "https://www.ieichiba.com/tags/%s%s" % (band, "/page/%d" % p if p > 1 else "")
-            if url in store.done:
-                continue
-            html = fetch.get(url)
-            if not html:
-                store.stop(sid, "fetch failed")
-                break
-            recs, n = parse_ieichiba(html)
-            if not n and p == 1:  # the first page of a band always has cards: this is a block or error page
-                log("ieichiba %s: no listings on the first page (blocked?), skipping the band" % band)
-                note_block("ieichiba", "no data", url, page_title(html), "http")
-                store.stop(sid, "fetch failed")
-                break
-            total_new += store.page(sid, url, recs)
-            if not n:
-                store.stop(sid, "end of results")
-                break
+        sid = "ieichiba " + band
+        total_new = try_search(store, sid, lambda: crawl_ieichiba_band(fetch, store, sid, band))
+        if STOP.is_set():
+            return
         log("ieichiba   [%d/%d] %-28s +%d listings" % (i, len(IEICHIBA_BANDS), band, total_new))

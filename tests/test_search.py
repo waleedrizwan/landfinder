@@ -1,6 +1,6 @@
 """A search is spread over price slices up to --reach, an equal share of listings from each, so a state's results aren't
 only its cheapest desert parcels; --more takes a place further; and a blocked page is never the end of the results."""
-import re
+import json, re
 from collections import Counter
 from types import SimpleNamespace
 
@@ -10,11 +10,15 @@ import requests
 from landfinder import paths
 from landfinder.listings.store import Store
 from landfinder.monitor import STOP
+from landfinder.scrape import delta
 from landfinder.scrape.search import (MORE_DEFAULT, crawl_sliced, parse_more, price_slices, search_id, search_limits, search_pages,
                                       slice_count)
 from landfinder.sources import zillow
+from landfinder.sources.ieichiba import IEICHIBA_BANDS, crawl_ieichiba
 from landfinder.sources.kijiji import crawl_kijiji
 from landfinder.sources.landwatch import crawl_landwatch_one, landwatch_url
+from landfinder.sources.mercadolibre import crawl_meli
+from landfinder.sources.olx import crawl_olx
 from landfinder.sources.zillow import crawl_zillow, crawl_zillow_one, zillow_url
 from conftest import RATES
 
@@ -311,3 +315,64 @@ def test_landwatch_bot_check_is_retried(store):
     page = "<html><head><title>Just a moment</title></head><body><p>Verifying you are human</p></body></html>"
     crawl_landwatch_one(SimpleNamespace(get=lambda url, **kw: page), store, "texas", OLD_ARGS)
     assert store.done == set() and store.searches["landwatch texas"]["stop"] == "fetch failed"
+
+
+# ---- the sites fetched over plain HTTP run in one thread each: a page that breaks the parser ends that search, not the site's others
+
+def next_data(data):
+    return '<script id="__NEXT_DATA__" type="application/json">%s</script>' % json.dumps(data)
+
+
+def kijiji_page(state):
+    return next_data({"props": {"pageProps": {"__APOLLO_STATE__": state}}})
+
+
+def zillow_results(results):
+    return next_data({"props": {"pageProps": {"searchPageState": {"cat1": {"searchResults": {"listResults": results}}}}}}) + '"totalResultCount":1'
+
+
+def meli_page(state):
+    return "_n.ctx.r=" + json.dumps({"appProps": {"pageProps": {"initialState": state}}})
+
+
+@pytest.mark.parametrize("crawl, searches, odd, good", [
+    pytest.param(lambda f, s: crawl_kijiji(f, s, {"ontario": "l9004", "quebec": "l9001"}, args()), ["kijiji ontario", "kijiji quebec"],
+                 kijiji_page(None),
+                 kijiji_page({"ROOT_QUERY": {"searchResultsPageByUrl(1)": {"pagination": {"totalCount": 1}}},
+                              "Listing:1": {"title": "5 acres", "url": "https://www.kijiji.ca/v/1", "price": {"type": "FIXED", "amount": 900000}}}),
+                 id="kijiji"),
+    pytest.param(lambda f, s: crawl_olx(f, s, ["poland", "romania"], args(), RATES), ["olx poland", "olx romania"],
+                 "null",
+                 json.dumps({"data": [{"url": "https://www.olx.pl/d/1", "title": "Plot", "params": [
+                     {"key": "price", "value": {"type": "price", "value": 9000, "currency": "EUR"}}]}]}),
+                 id="olx"),
+    pytest.param(lambda f, s: crawl_meli(f, s, ["argentina", "mexico"], args(), RATES), ["mercadolibre argentina", "mercadolibre mexico"],
+                 meli_page(None),
+                 meli_page({"pagination": {"page_count": 1}, "results": [{"polycard": {
+                     "metadata": {"url": "articulo.mercadolibre.com.ar/MLA-1"},
+                     "components": [{"type": "price", "price": {"current_price": {"value": 9000, "currency": "USD"}}}]}}]}),
+                 id="mercadolibre"),
+    pytest.param(lambda f, s: crawl_zillow(f, s, ["ohio", "texas"], args()), ["zillow ohio", "zillow texas"],
+                 zillow_results([None]),
+                 zillow_results([{"unformattedPrice": 9000, "detailUrl": "/homedetails/1", "lotAreaString": "5 acres"}]),
+                 id="zillow"),
+    pytest.param(lambda f, s: crawl_ieichiba(f, s, args()), ["ieichiba " + band for band in IEICHIBA_BANDS],
+                 '<a class="property__list-item"><p class="property__list-item-price">10万円</p></a>',  # a card without a link
+                 '<a class="property__list-item" href="/project/P1"><p class="property__list-item-price">10万円</p></a>',
+                 id="ieichiba"),
+])
+def test_a_page_that_breaks_the_parser_ends_only_its_own_search(store, crawl, searches, odd, good):
+    pages = iter([odd])  # the first page asked for; then good ones (Ieichiba's searches end with an empty second page)
+    crawl(SimpleNamespace(get=lambda url: next(pages, None) or ("<p></p>" if "/page/2" in url else good)), store)
+    first, *rest = searches
+    assert store.searches[first]["stop"] == "fetch failed" and store.searches[first]["listings"] == 0
+    assert [store.searches[sid]["listings"] for sid in rest] == [1] * len(rest)
+
+
+def test_the_newest_first_trial_also_goes_on_after_such_a_page(store, monkeypatch):
+    monkeypatch.setattr(delta, "TRIAL", delta.DeltaTrial(store, args()))
+    pages = iter([zillow_results([None])])
+    good = zillow_results([{"unformattedPrice": 9000, "detailUrl": "/homedetails/1", "lotAreaString": "5 acres"}])
+    delta.crawl_zillow_trial(SimpleNamespace(get=lambda url: next(pages, good)), store, ["ohio", "texas"], args())
+    assert [row["search"] for row in delta.TRIAL.rows] == ["zillow texas"]  # Ohio's trial read failed...
+    assert [store.searches["zillow " + st]["listings"] for st in ("ohio", "texas")] == [1, 1]  # ...and its real scrape still ran

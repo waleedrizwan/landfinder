@@ -182,6 +182,17 @@ def html_loader(fetch, src, key, kind, parse, ready=None):
     return load
 
 
+def try_search(store, sid, crawl):
+    """crawl(), one search of a site that has a thread to itself: how many new listings it found. A page that breaks its
+    parser ends that search, not the site's others (run_pool() does the same for the Chrome sites), and a rerun retries it."""
+    try:
+        return crawl()
+    except Exception as e:
+        log("%s failed: %s" % (sid, str(e)[:120]))
+        store.stop(sid, "fetch failed")
+        return 0
+
+
 def crawl_search(fetch, store, src, key, a, url_for, parse, kind="land"):
     """Page through one cheapest-first search. url_for(key, p, kind) gives the page URL; parse(html, key, kind)
     returns a list of records, or None when the page isn't a results page at all (a bot check or an error page):
