@@ -222,12 +222,11 @@ def test_results_page_without_listings_is_a_block(block_files):
 def test_chrome_bot_check_page_is_a_wall(block_files):
     """A Browser whose page keeps answering with a bot-check title: three attempts, three wall events, no HTML."""
     class Page:
-        url = ""
         def goto(self, url, **kw): pass
-        def wait_for_timeout(self, ms): pass
-        def wait_for_load_state(self, *a, **kw): pass
+        def wait_load(self, *a, **kw): return True
         def title(self): return "Access Denied"
-        def content(self): return "<html></html>"
+        def html(self): return "<html></html>"
+        def events(self): return []
 
     br = lf.Browser.__new__(lf.Browser)
     br.page, br.net, br.pages, br.busy, br.delay, br.label, br.slot, br.doc_status = Page(), dict(bytes=0, requests=0, types=lf.Counter()), 0, 0.0, 0, "", None, None

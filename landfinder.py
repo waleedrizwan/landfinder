@@ -30,7 +30,7 @@ Output (in this folder)
   coverage.csv  per country/state/province on each site: results the site reports, what we fetched, why we stopped
   data/         raw scraped records + progress, so a stopped run resumes where it left off
 """
-import argparse, csv, glob, gzip, hashlib, json, math, os, queue, random, re, shutil, signal, subprocess, sys, threading, time, unicodedata, warnings
+import argparse, csv, glob, gzip, hashlib, json, math, os, queue, random, re, shutil, subprocess, sys, threading, time, unicodedata, warnings
 from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -40,6 +40,8 @@ from html import unescape
 warnings.filterwarnings("ignore")
 import requests
 from bs4 import BeautifulSoup
+
+from chrome import Chrome, kill_tree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "data")
@@ -1308,26 +1310,12 @@ BLOCK_URLS = ["*%s*" % h for h in (
     ".woff2", ".woff", ".ttf", ".otf", "landwatch.com/*.js")]
 
 
-DRIVERS = set()  # Playwright driver processes of open Browsers; whatever is left at the end of a run gets stopped
-
-
-def kill_tree(pid):
-    """Kill a process and everything it started (a Playwright driver and its Chrome)."""
-    pids, i = [pid], 0
-    while i < len(pids):
-        out = subprocess.run(["pgrep", "-P", str(pids[i])], capture_output=True, text=True).stdout
-        pids += [int(p) for p in out.split()]
-        i += 1
-    for p in reversed(pids):
-        try:
-            os.kill(p, signal.SIGKILL)
-        except Exception:
-            pass
+DRIVERS = set()  # Chrome and browser-use daemon processes of open Browsers; whatever is left at the end of a run gets stopped
 
 
 class Browser:
-    """Real Google Chrome via Playwright. Several big portals block plain scripts and headless
-    browsers, so by default a visible Chrome window opens and is reused for every page."""
+    """Real Google Chrome, driven through browser-use (chrome.py). Several big portals block plain scripts and
+    headless browsers, so by default a visible Chrome window opens and is reused for every page."""
 
     BLOCK_TITLES = ("access denied", "service unavailable", "just a moment", "attention required",
                     "are you a robot", "pardon our interruption", "azure waf", "verification required")
@@ -1335,7 +1323,6 @@ class Browser:
     def __init__(self, headless=False, delay=2.5, slot=None, block=True):
         """slot = (x, y, w, h) to show a small tiled window; None = off-screen and minimized.
         block = skip downloading BLOCK_URLS."""
-        from playwright.sync_api import sync_playwright
         self.delay = delay
         self.headless = headless
         self.slot = slot
@@ -1343,12 +1330,7 @@ class Browser:
         self.block = block
         self.net = {"bytes": 0, "requests": 0, "types": Counter(), "hosts": Counter()}
         self.pages, self.busy, t = 0, 0.0, time.time()
-        self.pw = sync_playwright().start()
-        try:
-            self.driver = self.pw._impl_obj._connection._transport._proc.pid  # Playwright internals (1.60)
-            DRIVERS.add(self.driver)
-        except Exception:
-            self.driver = None
+        self.page = None
         self._launch()
         self.opened, self.launch_s = time.time(), time.time() - t
 
@@ -1356,7 +1338,7 @@ class Browser:
         headless = self.headless
         args = ["--disable-blink-features=AutomationControlled",
                 "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
-                "--disable-backgrounding-occluded-windows",
+                "--disable-backgrounding-occluded-windows", "--lang=en-US", "--accept-lang=en-US",
                 "--blink-settings=imagesEnabled=false"]  # the parsers only read text, so pages load much lighter
         if self.slot:
             x, y, w, h = self.slot
@@ -1365,56 +1347,51 @@ class Browser:
                      "--force-device-scale-factor=%s" % TILE_SCALE]
         else:  # keep the window out of the way: off-screen, then minimized
             args += ["--window-position=-3000,-3000", "--window-size=1366,900"]
-        try:
-            self.browser = self.pw.chromium.launch(channel="chrome", headless=headless, args=args)
-        except Exception:
-            log("Google Chrome not found; using Playwright's Chromium (run: .venv/bin/playwright install chromium)")
-            self.browser = self.pw.chromium.launch(headless=headless, args=args)
-        if self.slot:
-            self.ctx = self.browser.new_context(locale="en-US", no_viewport=True)
-        else:
-            self.ctx = self.browser.new_context(locale="en-US", viewport={"width": 1366, "height": 900})
-        self.page = self.ctx.new_page()
+        self.page = Chrome(args, headless=headless)
+        DRIVERS.update(self.page.pids)
         self._watch_network()
         if not headless and not self.slot:
             self._minimize()
 
     def _watch_network(self):
-        """Count the bytes Chrome downloads (compressed, as they come over the network), by resource type, through
-        the DevTools protocol. Iframes from other sites run in their own process and aren't counted."""
-        types = {}
+        """Count the bytes Chrome downloads (compressed, as they come over the network), by resource type, from the
+        DevTools Network events browser-use collects. Iframes from other sites run in their own process and aren't
+        counted, and on a very busy page the oldest events can drop out of browser-use's buffer before they're read."""
+        self._types = {}
         self.doc_status = None
-
-        def got(p):
-            host = re.sub(r"^https?://([^/:]+).*", r"\1", (p.get("response") or {}).get("url") or "")
-            types[p["requestId"]] = (p.get("type") or "Other", host)
-            if p.get("type") == "Document" and self.doc_status is None:  # the page itself, not an iframe
-                self.doc_status = (p.get("response") or {}).get("status")
-
-        def done(p):
-            n = int(p.get("encodedDataLength") or 0)
-            self.net["bytes"] += n
-            self.net["requests"] += 1
-            kind, host = types.pop(p["requestId"], ("Other", ""))
-            self.net["types"][kind] += n
-            self.net["hosts"]["%s %s" % (kind, host)] += n
-
         try:
-            cdp = self.ctx.new_cdp_session(self.page)
-            cdp.send("Network.enable")
             if self.block:
-                cdp.send("Network.setBlockedURLs", {"urls": BLOCK_URLS})
-            cdp.on("Network.responseReceived", got)
-            cdp.on("Network.loadingFinished", done)
+                self.page.cdp("Network.setBlockedURLs", urls=BLOCK_URLS)
+            self.page.events()  # drop what the blank start page sent
         except Exception as e:
             log("  can't count Chrome's downloads (%s)" % str(e)[:80])
+
+    def _count_network(self):
+        """Add up the Network events since the last call."""
+        try:
+            events = self.page.events()
+        except Exception:
+            return
+        for e in events:
+            p, m = e.get("params") or {}, e.get("method")
+            if m == "Network.responseReceived":
+                host = re.sub(r"^https?://([^/:]+).*", r"\1", (p.get("response") or {}).get("url") or "")
+                self._types[p.get("requestId")] = (p.get("type") or "Other", host)
+                if p.get("type") == "Document" and self.doc_status is None:  # the page itself, not an iframe
+                    self.doc_status = (p.get("response") or {}).get("status")
+            elif m == "Network.loadingFinished":
+                n = int(p.get("encodedDataLength") or 0)
+                self.net["bytes"] += n
+                self.net["requests"] += 1
+                kind, host = self._types.pop(p.get("requestId"), ("Other", ""))
+                self.net["types"][kind] += n
+                self.net["hosts"]["%s %s" % (kind, host)] += n
 
     def _minimize(self):
         """Minimize the Chrome window to the Dock so it never covers the screen."""
         try:
-            cdp = self.ctx.new_cdp_session(self.page)
-            wid = cdp.send("Browser.getWindowForTarget")["windowId"]
-            cdp.send("Browser.setWindowBounds", {"windowId": wid, "bounds": {"windowState": "minimized"}})
+            wid = self.page.cdp("Browser.getWindowForTarget")["windowId"]
+            self.page.cdp("Browser.setWindowBounds", windowId=wid, bounds={"windowState": "minimized"})
         except Exception as e:
             log("  could not minimize Chrome window (%s)" % str(e)[:80])
 
@@ -1439,27 +1416,28 @@ class Browser:
         for attempt in range(3):
             try:
                 self.doc_status, stage = None, "nav"
-                self.page.goto(url, wait_until="domcontentloaded", timeout=60000)
+                self.page.goto(url, timeout=60)
+                self._count_network()
                 lap("nav")
                 stage = "ready"
                 if ready:
                     ready_hit = self._wait_for(ready, 20)
                 else:
-                    self.page.wait_for_timeout(settle_ms)
-                    try:  # bot checks sometimes reload the page once
-                        self.page.wait_for_load_state("load", timeout=20000)
-                    except Exception:
-                        pass
+                    settle = time.time() + settle_ms / 1000
+                    while time.time() < settle:
+                        self._count_network()  # browser-use keeps only the latest events, so read them as they come
+                        time.sleep(0.5)
+                    self.page.wait_load(20)  # bot checks sometimes reload the page once
                 lap("ready")
                 stage = "read"
-                title = (self.page.title() or "").lower()
+                title = self.page.title().lower()
                 # JavaScript bot checks (Azure WAF on Properstar, Cloudflare) usually pass on their own
                 # within a few seconds and then load the real page
                 for _ in range(8):
                     if not any(b in title for b in self.BLOCK_TITLES):
                         break
-                    self.page.wait_for_timeout(2500)
-                    title = (self.page.title() or "").lower()
+                    time.sleep(2.5)
+                    title = self.page.title().lower()
                 if any(b in title for b in self.BLOCK_TITLES):
                     wait = 20 * (attempt + 1)
                     log("  blocked (%r), waiting %ds then retrying" % (title[:40], wait))
@@ -1470,7 +1448,7 @@ class Browser:
                     time.sleep(wait)
                     lap("wait")
                     continue
-                html = self.page.content()
+                html = self.page.html()
                 self._show_label()
                 lap("read")
                 if what == "verify":
@@ -1483,19 +1461,17 @@ class Browser:
                 errors += 1
                 msg = str(e)
                 log("  fetch error %s (attempt %d)" % (msg[:120], attempt + 1))
-                if "has been closed" in msg or "Target closed" in msg:
+                if not self._alive():
                     log("  Chrome was closed - reopening it (minimized)")
-                    try:
-                        self.browser.close()
-                    except Exception:
-                        pass
+                    self._quit()
                     try:
                         self._launch()
                     except Exception as e2:
                         log("  relaunch failed: %s" % str(e2)[:120])
                 time.sleep(5)
                 lap("wait")
-        # bytes still arriving after the page was read are counted with the next page; window totals are exact
+        # bytes still arriving after the page was read are counted with the next page
+        self._count_network()
         self.pages += 1
         self.busy += time.time() - t0
         METRICS.add("fetch", via="chrome", source=source_of(url), what=what, url=url, ok=html is not None,
@@ -1509,11 +1485,12 @@ class Browser:
         end = time.time() + seconds
         while time.time() < end:
             try:
-                if self.page.evaluate(ready):
+                if self.page.call(ready):
                     return True
             except Exception:
                 pass  # the page is navigating, e.g. a bot check reloading it
-            self.page.wait_for_timeout(250)
+            self._count_network()  # browser-use keeps only the latest events, so read them as they come
+            time.sleep(0.25)
         return False
 
     def _show_label(self):
@@ -1521,7 +1498,7 @@ class Browser:
         if not (self.slot and self.label):
             return
         try:
-            self.page.evaluate("""(t) => {
+            self.page.call("""(t) => {
                 let d = document.getElementById('__lf');
                 if (!d) { d = document.createElement('div'); d.id = '__lf';
                   d.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483647;' +
@@ -1531,33 +1508,35 @@ class Browser:
         except Exception:
             pass
 
+    def _alive(self):
+        """Chrome and its browser-use daemon still answer."""
+        try:
+            self.page.cdp("Browser.getVersion", 10)
+            return True
+        except Exception:
+            return False
+
+    def _quit(self):
+        """Stop this window's Chrome and daemon (killed if they don't stop within 15 s)."""
+        page = self.page
+        if page is None:
+            return
+        try:
+            page.close(timeout=15)
+        except Exception as e:
+            log("  Chrome didn't close cleanly (%s); stopped it" % str(e)[:80])
+            for pid in page.pids:
+                kill_tree(pid)
+        finally:
+            DRIVERS.difference_update(page.pids)
+
     def close(self):
-        """Close Chrome. With several windows open, Playwright sometimes hangs for minutes after Chrome has already
-        quit, and ignores a polite stop, so Chrome gets 15 s to close and then its driver 2 s to stop (Chrome is
-        usually gone by then, and only the driver hangs); past that the driver process is killed and the run goes on."""
-        driver = self.driver
+        """Close Chrome and the browser-use daemon that drives it."""
+        self._count_network()
         METRICS.add("window", launch_s=round(self.launch_s, 2), open_s=round(time.time() - self.opened, 2),
                     busy_s=round(self.busy, 2), pages=self.pages, bytes=self.net["bytes"],
                     requests=self.net["requests"], types=dict(self.net["types"]), hosts=dict(self.net["hosts"]))
-        try:
-            for step, limit, what in ((self.browser.close, 15, "Chrome didn't close"),
-                                      (self.pw.stop, 2, "the Playwright driver didn't stop")):
-                def stop_driver(what=what, limit=limit):
-                    kill_tree(driver)
-                    log("  %s within %ds; stopped it and its Playwright driver" % (what, limit))
-
-                timer = threading.Timer(limit, stop_driver)
-                timer.daemon, timer.name = True, threading.current_thread().name  # logs under the window's own name
-                if driver:
-                    timer.start()
-                try:
-                    step()
-                except Exception:
-                    pass
-                finally:
-                    timer.cancel()
-        finally:
-            DRIVERS.discard(driver)
+        self._quit()
 
 
 class Plain:
@@ -2177,13 +2156,13 @@ def realtor_params(prov, p, kind="land", band=None):
 def realtor_post(br, prov, p, kind="land", band=None):
     """One page of results from the API, as the parsed JSON, or None when the call failed or came back as a wall."""
     t = time.time()
-    if "realtor.ca" not in (br.page.url or ""):  # the API answers the site's own pages, with their cookies
+    if "realtor.ca" not in br.page.url():  # the API answers the site's own pages, with their cookies
         if not br.get(REALTOR_HOME, settle_ms=6000):
             return None
     br.label = "%s %s  %spage %d  (realtor)" % (prov, kind, band_label(band) + " " if band else "", p)
     status, text = None, ""
     try:
-        status, text = br.page.evaluate("""async ([url, params]) => {
+        status, text = br.page.call("""async ([url, params]) => {
             const r = await fetch(url, {method: 'POST', body: new URLSearchParams(params), credentials: 'include'});
             return [r.status, await r.text()]; }""", [REALTOR_API, realtor_params(prov, p, kind, band)])
     except Exception as e:
