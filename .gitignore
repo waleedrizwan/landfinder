@@ -1,16 +1,18 @@
-.venv/
-__pycache__/
-data/
+# written by a run
+/data/
+/data-test/
+/logs/
+/site/
 /results.csv
 /report.html
 /coverage.csv
-run.log
-.DS_Store
-site/
-logs/
-.wrangler/
-data-test/
-.dev.vars
-.pytest_cache/
 *.log
+
+# tools
+.venv*/
+__pycache__/
+.pytest_cache/
+.wrangler/
+.dev.vars
 .claude/settings.local.json
+.DS_Store
