@@ -37,6 +37,8 @@ def parse_zillow(html, state, kind="land"):
         res = json.loads(m.group(1))["props"]["pageProps"]["searchPageState"]["cat1"]["searchResults"]["listResults"]
     except Exception:
         return None
+    if not isinstance(res, list):  # null: not a results page, so it's left for a rerun
+        return None
     out = []
     for L in res:
         info = (L.get("hdpData") or {}).get("homeInfo") or {}

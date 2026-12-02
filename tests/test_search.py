@@ -15,7 +15,7 @@ from landfinder.scrape.search import (MORE_DEFAULT, crawl_sliced, parse_more, pr
 from landfinder.sources import zillow
 from landfinder.sources.kijiji import crawl_kijiji
 from landfinder.sources.landwatch import crawl_landwatch_one, landwatch_url
-from landfinder.sources.zillow import crawl_zillow_one, zillow_url
+from landfinder.sources.zillow import crawl_zillow, crawl_zillow_one, zillow_url
 from conftest import RATES
 
 
@@ -298,6 +298,13 @@ def test_kijiji_page_without_listings_is_retried(store, page):
     crawl_kijiji(SimpleNamespace(get=lambda url: page), store, {"ontario": "k0l9004"}, OLD_ARGS)
     for s in (store, Store()):  # the rerun reads what the first run saved
         assert s.done == set() and s.searches[search_id("kijiji", "ontario", "land")]["stop"] == "fetch failed"
+
+
+def test_zillow_page_without_a_results_list_is_retried_and_the_next_states_go_on(store):
+    page = ('<script id="__NEXT_DATA__" type="application/json">{"props": {"pageProps": {"searchPageState": {"cat1": '
+            '{"searchResults": {"listResults": null}}}}}}</script>')
+    crawl_zillow(SimpleNamespace(get=lambda url: page), store, ["ohio", "texas"], OLD_ARGS)
+    assert store.done == set() and [store.searches["zillow " + st]["stop"] for st in ("ohio", "texas")] == ["fetch failed"] * 2
 
 
 def test_landwatch_bot_check_is_retried(store):
