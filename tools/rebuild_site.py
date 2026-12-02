@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Rebuild site/index.html (and the legal pages) from the existing site/data.json, without scraping.
-Handy after editing site_template.html or legal/: run it, then serve site/ to look at the result.
+Handy after editing templates/site.html or legal/: run it, then serve site/ to look at the result.
   .venv/bin/python tools/rebuild_site.py
 """
 import json, os, sys

@@ -8,7 +8,7 @@ import landfinder as lf
 from conftest import FakeStore, fixture_html
 
 NOW = datetime(2026, 10, 22, 6, 30)
-# site/data.json row fields (see the comment at the top of the script in site_template.html)
+# site/data.json row fields (see the comment at the top of the script in templates/site.html)
 PER_ACRE, PRICE, ACRES, CC, REGION, TITLE, SRC, FLAGS, URL, LAT, LON, ORIG, TYPE, TOWN, OWN_PRICE, CUR, TAGS, PROV, SIMILAR, BLURB, DEAL, DEAL_USD, DEAL_N = range(23)
 
 
@@ -118,7 +118,7 @@ def test_cheapest_believable_listing(built):
 
 
 def test_index_html_is_the_template(built):
-    assert built["page"] == (built["dir"] / "site_template.html").read_text()
+    assert built["page"] == (built["dir"] / "templates" / "site.html").read_text()
 
 
 def test_report_html_has_the_data(built):

@@ -25,8 +25,7 @@ def rates():
 @pytest.fixture
 def workdir(tmp_path, monkeypatch):
     """A scratch copy of the project layout: templates in, results.csv / report.html / site/ out."""
-    for name in ("report_template.html", "site_template.html"):
-        shutil.copy(os.path.join(ROOT, name), tmp_path / name)
+    shutil.copytree(os.path.join(ROOT, "templates"), tmp_path / "templates")
     monkeypatch.setattr(lf, "HERE", str(tmp_path))
     monkeypatch.setattr(lf, "SITE", str(tmp_path / "site"))
     monkeypatch.setattr(lf, "DATA", str(tmp_path / "data"))

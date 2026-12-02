@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Retake the README screenshots (docs/screenshots/) from the current site/ build, in headless Chrome
+"""Take screenshots of the site (docs/screenshots/) from the current site/ build, in headless Chrome
 (driven through browser-use).
 Run it after a scrape (or tools/rebuild_site.py) whenever the site's look changes:
   .venv/bin/python tools/screenshots.py

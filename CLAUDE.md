@@ -1,0 +1,24 @@
+# landfinder: notes for Claude
+
+## Looking at websites
+
+Use `tools/browse.sh` (Jev Ultrafast, from `~/code/jev-ultrafast`), not the Claude in Chrome tools
+(`mcp__claude-in-chrome__*`), unless the user asks for Claude in Chrome by name.
+
+```sh
+tools/browse.sh URL                      # read the page once: visible text + controls, no model calls
+tools/browse.sh URL "narrow goal"        # agent clicks/types/scrolls towards the goal, then prints the page
+tools/browse.sh URL "goal" --json        # final url, text, indexed controls and action history as JSON
+```
+
+- It opens a background tab in the user's real Chrome (their profile and sign-ins) through Browser Harness. The
+  first run after Chrome starts may show "Allow remote debugging?"; the user clicks Allow, or runs
+  `uv run --project ~/code/jev-ultrafast browser-harness mac-approve`.
+- Sites with a bot check (Properstar's Azure WAF "checking you're not a bot") need `--wait 10`; without it the
+  read returns the challenge page.
+- `status: done` is the agent's own claim. Confirm the outcome from the printed URL and page text.
+- Goals cost TypeSafe + OpenRouter calls; a plain read costs nothing. Keep goals narrow ("open X", "filter to Y,
+  stop when results show"). It has a 60-action budget.
+- Use it for looking, not scraping: the scraper itself is `landfinder.py` with Playwright. Load slow-to-anger
+  sites (Properstar, LandWatch, HOMES) gently, a page every ~10 s.
+- It can't handle iframes, shadow DOM, file uploads or pop-up tabs.

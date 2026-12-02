@@ -11,6 +11,6 @@ def test_report_html_data_cannot_close_script_block(workdir):
            "scraped_at": "2026-10-01T00:00:00"}
     lf.build_outputs(FakeStore([rec]), english=False)
     html = open(os.path.join(str(workdir), "report.html"), encoding="utf-8").read()
-    tpl = open(os.path.join(str(workdir), "report_template.html"), encoding="utf-8").read()
+    tpl = open(os.path.join(str(workdir), "templates", "report.html"), encoding="utf-8").read()
     assert "<img src=x onerror" not in html
     assert html.lower().count("</script>") == tpl.lower().count("</script>")

@@ -1,4 +1,4 @@
-# Cloudflare Pages settings for the "cheapest-land" project (deployed by publish.sh).
+# Cloudflare Pages settings for the "cheapest-land" project (deployed by tools/publish.sh).
 # With this file, these settings come from here rather than the Cloudflare dashboard.
 name = "cheapest-land"
 pages_build_output_dir = "site"

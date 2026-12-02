@@ -1,8 +1,8 @@
 #!/bin/zsh
 # Run the test suite: sets up .venv like run.sh on first use, adds pytest, then runs it.
-#   ./test.sh                 # everything
-#   ./test.sh -m "not e2e"    # skip the browser tests
-cd "$(dirname "$0")"
+#   tools/test.sh                 # everything
+#   tools/test.sh -m "not e2e"    # skip the browser tests
+cd "$(dirname "$0")/.."
 # browser-use (which drives Chrome) needs Python 3.11+; the Mac's own python3 is 3.9
 new_enough() { "$1" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; }
 if [ -x .venv/bin/python ] && ! new_enough .venv/bin/python; then
