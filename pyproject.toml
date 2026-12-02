@@ -1,0 +1,24 @@
+[project]
+name = "landfinder"
+version = "1.0"
+description = "Scrapes land and cheap-house listings from around the world and ranks them cheapest first"
+requires-python = ">=3.11"
+dependencies = [
+  "requests>=2.31",
+  "beautifulsoup4>=4.12",
+  "lxml>=5.0",
+  "browser-use>=1.0.9,<2",  # drives real Chrome over CDP (landfinder/scrape/chrome.py)
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
+markers = ["e2e: browser smoke tests (need Google Chrome or Chromium)"]

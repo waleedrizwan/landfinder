@@ -5,7 +5,7 @@ Thanks for helping. Bug reports, new listing sources and fixes to misread prices
 ## Setting up
 
 ```sh
-tools/test.sh -m "not e2e"   # creates .venv, installs requirements-dev.txt, runs the fast tests
+tools/test.sh -m "not e2e"   # creates .venv, installs what's needed, runs the fast tests
 tools/test.sh                # everything, including the browser tests (needs Google Chrome)
 ```
 
