@@ -201,12 +201,6 @@ class Chrome:
             self.cdp("Input.dispatchKeyEvent", type=kind, key=key, code=key, windowsVirtualKeyCode=codes.get(key, 0),
                      nativeVirtualKeyCode=codes.get(key, 0))
 
-    def screenshot(self, path):
-        import base64
-        data = self.cdp("Page.captureScreenshot", 60, format="png")["data"]
-        with open(path, "wb") as f:
-            f.write(base64.b64decode(data))
-
     # ---- closing
 
     def close(self, timeout=10):
