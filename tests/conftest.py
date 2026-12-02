@@ -1,11 +1,14 @@
-import os, shutil, sys
+"""What the tests share: fixed exchange rates, saved pages, and folders to write to that aren't the real ones."""
+import json, os
+from datetime import datetime
 
 import pytest
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
-import landfinder as lf  # noqa: E402
+from landfinder import paths
+from landfinder.listings import places
+from landfinder.monitor import GIVEN_UP, LIVE, METRICS, STOP, WALLS
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES = os.path.join(ROOT, "tests", "fixtures")
 
 # Fixed exchange rates (units per USD, like open.er-api.com) so tests never touch the network.
@@ -22,20 +25,40 @@ def rates():
     return dict(RATES)
 
 
+@pytest.fixture(scope="session", autouse=True)
+def scratch_project(tmp_path_factory):
+    """Nothing a test does may write to the real data/, logs/ or site/: not even a thread that outlives its test, so
+    this is never undone."""
+    folder = tmp_path_factory.mktemp("project")
+    paths.ROOT = str(folder)
+    paths.DATA, paths.LOGS, paths.SITE = (str(folder / name) for name in ("data", "logs", "site"))
+
+
+@pytest.fixture(autouse=True)
+def fresh_run(scratch_project):
+    """Each test is a new run: nothing fetched, blocked, logged or stopped yet."""
+    METRICS.__init__()
+    LIVE.__init__()
+    STOP.clear()
+    WALLS.clear()
+    GIVEN_UP.clear()
+
+
 @pytest.fixture
 def workdir(tmp_path, monkeypatch):
-    """A scratch copy of the project layout: templates in, results.csv / report.html / site/ out."""
-    shutil.copytree(os.path.join(ROOT, "templates"), tmp_path / "templates")
-    monkeypatch.setattr(lf, "HERE", str(tmp_path))
-    monkeypatch.setattr(lf, "SITE", str(tmp_path / "site"))
-    monkeypatch.setattr(lf, "DATA", str(tmp_path / "data"))
-    monkeypatch.setattr(lf, "load_fx", lambda: dict(RATES))
-    monkeypatch.setattr(lf, "log", lambda msg: None)
+    """A project folder of the test's own: exchange rates in, results.csv / report.html / site/ out. It has no geo/ (the
+    town list takes a second to read), so listings get no ZIP code locations, provinces or town populations."""
+    monkeypatch.setattr(paths, "ROOT", str(tmp_path))
+    for name in ("DATA", "LOGS", "SITE", "GEO"):
+        monkeypatch.setattr(paths, name, str(tmp_path / name.lower()))
+    monkeypatch.setattr(places, "_ZIPS", {})
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "fx.json").write_text(json.dumps({"date": datetime.now().strftime("%Y-%m-%d"), "rates": RATES}))
     return tmp_path
 
 
 class FakeStore:
-    """Stands in for lf.Store: just hands back the records it was given."""
+    """Stands in for the Store: just hands back the records it was given."""
 
     def __init__(self, recs):
         self.recs = recs

@@ -1,5 +1,5 @@
 """b038: a scraped title containing </script> must not break out of the report's data <script>."""
-import landfinder as lf
+from landfinder.output.report import build_outputs
 from conftest import FakeStore
 
 
@@ -8,7 +8,7 @@ def test_report_data_script_cannot_be_closed_by_title(workdir):
            "title": "Lot </script><script>alert(document.cookie)</script>",
            "description": "", "price": 50000, "currency": "USD", "acres": 5.0,
            "url": "https://www.landwatch.com/x"}
-    lf.build_outputs(FakeStore([rec]), english=False)
+    build_outputs(FakeStore([rec]), english=False)
     html = (workdir / "report.html").read_text()
     start = html.index("const D=")
     first_close = html.index("</script>", start)

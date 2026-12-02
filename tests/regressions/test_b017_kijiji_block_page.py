@@ -1,6 +1,8 @@
 import types
 
-import landfinder as lf
+from landfinder.listings.store import Store
+from landfinder.scrape.search import search_id
+from landfinder.sources.kijiji import crawl_kijiji
 
 
 class BlockFetch:
@@ -12,10 +14,10 @@ class BlockFetch:
 
 
 def test_kijiji_block_page_is_not_end_of_results(workdir):
-    store = lf.Store()
+    store = Store()
     store.rates = {"USD": 1.0, "CAD": 1.4}
     a = types.SimpleNamespace(pages=5, listings=100, house_listings=100)
-    lf.crawl_kijiji(BlockFetch(), store, {"ontario": "k0l9004"}, a)
-    sid = lf.search_id("kijiji", "ontario", "land")
+    crawl_kijiji(BlockFetch(), store, {"ontario": "k0l9004"}, a)
+    sid = search_id("kijiji", "ontario", "land")
     assert store.done == set(), "block page must stay unmarked so a rerun retries it"
     assert store.searches[sid]["stop"] == "fetch failed"

@@ -1,5 +1,5 @@
 import pytest
-import landfinder as lf
+from landfinder.text import acres_from_text
 
 
 @pytest.mark.parametrize("text,acres", [
@@ -7,4 +7,4 @@ import landfinder as lf
     ("Land 2,500 acres near Baton Rouge, LA", 2500),
 ])
 def test_comma_grouped_acres_with_romance_stopword(text, acres):
-    assert lf.acres_from_text(text) == pytest.approx(acres)
+    assert acres_from_text(text) == pytest.approx(acres)

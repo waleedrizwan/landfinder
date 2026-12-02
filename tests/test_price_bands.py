@@ -4,8 +4,15 @@ import re
 from types import SimpleNamespace
 
 import pytest
+import requests
 
-import landfinder as lf
+from landfinder import paths
+from landfinder.listings.store import Store
+from landfinder.monitor import STOP
+from landfinder.scrape.search import crawl_sliced, price_slices, slice_count
+from landfinder.sources import zillow
+from landfinder.sources.landwatch import crawl_landwatch_one, landwatch_url
+from landfinder.sources.zillow import crawl_zillow_one, zillow_url
 from conftest import RATES
 
 
@@ -38,8 +45,8 @@ def args(**kw):
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
-    monkeypatch.setattr(lf, "DATA", str(tmp_path))
-    s = lf.Store()
+    monkeypatch.setattr(paths, "DATA", str(tmp_path))
+    s = Store()
     s.rates = dict(RATES)
     return s
 
@@ -53,24 +60,24 @@ def per_slice(prices, width=10000, n=20):
 
 
 def test_price_slices():
-    assert lf.slice_count(250) == 20 and lf.slice_count(2000) == 20  # never more than 20
-    assert lf.slice_count(60) == 5 and lf.slice_count(5) == 1
-    assert lf.price_slices(20, 200000)[:2] == [(0, 9999), (10000, 19999)]
-    assert lf.price_slices(20, 200000)[-1] == (190000, 199999)
-    assert lf.price_slices(5, 200000) == [(0, 39999), (40000, 79999), (80000, 119999), (120000, 159999), (160000, 199999)]
+    assert slice_count(250) == 20 and slice_count(2000) == 20  # never more than 20
+    assert slice_count(60) == 5 and slice_count(5) == 1
+    assert price_slices(20, 200000)[:2] == [(0, 9999), (10000, 19999)]
+    assert price_slices(20, 200000)[-1] == (190000, 199999)
+    assert price_slices(5, 200000) == [(0, 39999), (40000, 79999), (80000, 119999), (120000, 159999), (160000, 199999)]
 
 
 def test_landwatch_url_shapes():
-    assert lf.landwatch_url("california") == "https://www.landwatch.com/california-land-for-sale/sort-price-low-high"
-    assert lf.landwatch_url("california", "land", (10000, 19999), 3).endswith(
+    assert landwatch_url("california") == "https://www.landwatch.com/california-land-for-sale/sort-price-low-high"
+    assert landwatch_url("california", "land", (10000, 19999), 3).endswith(
         "/california-land-for-sale/price-10000-19999/sort-price-low-high/page-3")
-    assert lf.landwatch_url("texas", "houses", (0, 39999)).endswith(
+    assert landwatch_url("texas", "houses", (0, 39999)).endswith(
         "/texas-land-for-sale/homes/price-0-39999/sort-price-low-high")
 
 
 def test_landwatch_state_is_covered_up_to_the_reach_not_just_its_cheapest(store):
     site = FakeLandWatch(range(1000, 1_000_000, 20))  # 500 lots in every $10,000, far past the reach
-    lf.crawl_landwatch_one(site, store, "california", args())
+    crawl_landwatch_one(site, store, "california", args())
     got = prices_of(store)
     assert all(n >= 12 for n in per_slice(got)), per_slice(got)  # every $10,000 slice up to $200,000 has its share
     assert max(got) < 200000 and len(got) >= 250
@@ -81,14 +88,14 @@ def test_landwatch_state_is_covered_up_to_the_reach_not_just_its_cheapest(store)
 
 def test_landwatch_more_listings_for_a_boosted_state(store):
     site = FakeLandWatch(range(1000, 1_000_000, 20))
-    lf.crawl_landwatch_one(site, store, "california", args(more={"california": 2000}))
+    crawl_landwatch_one(site, store, "california", args(more={"california": 2000}))
     got = prices_of(store)
     assert len(got) >= 2000 and all(n >= 100 for n in per_slice(got)), per_slice(got)
 
 
 def test_landwatch_thin_slices_pass_their_share_up(store):
     site = FakeLandWatch(list(range(150000, 200000, 50)))  # nothing under $150,000
-    lf.crawl_landwatch_one(site, store, "ohio", args())
+    crawl_landwatch_one(site, store, "ohio", args())
     got = prices_of(store)
     assert len(got) >= 250 and min(got) >= 150000
     assert len({r["url"] for r in store.all()}) == len(got)  # nothing kept from an empty slice's padding
@@ -96,7 +103,7 @@ def test_landwatch_thin_slices_pass_their_share_up(store):
 
 def test_landwatch_state_with_few_lots_stops_at_the_reach(store):
     site = FakeLandWatch([3000, 9000, 150000, 4000000])
-    lf.crawl_landwatch_one(site, store, "rhode-island", args())
+    crawl_landwatch_one(site, store, "rhode-island", args())
     assert prices_of(store) == [3000, 9000, 150000]
     assert store.searches["landwatch rhode-island"]["stop"] == "price reached"
     assert len(site.urls) == 1  # so few that the whole range is one page: no slices
@@ -104,7 +111,7 @@ def test_landwatch_state_with_few_lots_stops_at_the_reach(store):
 
 def test_landwatch_houses_use_fewer_wider_slices(store):
     site = FakeLandWatch(range(1000, 1_000_000, 20))
-    lf.crawl_landwatch_one(site, store, "ohio", args(), kind="houses")
+    crawl_landwatch_one(site, store, "ohio", args(), kind="houses")
     got = prices_of(store)
     assert all("/homes/" in u for u in site.urls) and len(site.urls) <= 13
     assert all(n >= 12 for n in per_slice(got, 40000, 5))
@@ -112,31 +119,31 @@ def test_landwatch_houses_use_fewer_wider_slices(store):
 
 def test_landwatch_reach_option(store):
     site = FakeLandWatch(range(1000, 1_000_000, 20))
-    lf.crawl_landwatch_one(site, store, "ohio", args(reach=400000))
+    crawl_landwatch_one(site, store, "ohio", args(reach=400000))
     got = prices_of(store)
     assert all(n >= 12 for n in per_slice(got, 20000, 20)) and max(got) > 380000
 
 
 def test_landwatch_resumes_where_it_stopped(store):
     site = FakeLandWatch(range(1000, 1_000_000, 20))
-    lf.STOP.clear()
+    STOP.clear()
     real_get, calls = site.get, []
 
     def get(url, **kw):
         calls.append(url)
         if len(calls) == 8:
-            lf.STOP.set()  # the user stops the run
+            STOP.set()  # the user stops the run
         return real_get(url, **kw)
     site.get = get
     try:
-        lf.crawl_landwatch_one(site, store, "california", args())
+        crawl_landwatch_one(site, store, "california", args())
     finally:
-        lf.STOP.clear()
+        STOP.clear()
     assert store.searches["landwatch california"]["stop"] is None
     site.get, first = real_get, list(site.urls)
-    store2 = lf.Store()  # a new run, reading what the stopped one saved
+    store2 = Store()  # a new run, reading what the stopped one saved
     store2.rates = dict(RATES)
-    lf.crawl_landwatch_one(site, store2, "california", args())
+    crawl_landwatch_one(site, store2, "california", args())
     assert not set(site.urls[len(first):]) & set(first)  # no page is fetched twice, not even the count
     assert all(n >= 12 for n in per_slice(sorted(r["price"] for r in store2.all())))
 
@@ -149,7 +156,7 @@ class FakeZillow:
         self.prices, self.calls = sorted(prices), []
 
     def get(self, url):
-        q = lf.requests.utils.unquote(url)
+        q = requests.utils.unquote(url)
         lo = int(re.search(r'"min":(\d+)', q).group(1))
         hi = int((re.search(r'"max":(\d+)', q) or [0, 10 ** 12])[1])
         p = int((re.search(r'"currentPage":(\d+)', q) or [0, 1])[1])
@@ -165,18 +172,18 @@ def zillow_parse(monkeypatch):
         return [{"source": "zillow", "country": "US", "region": "CA", "title": "lot", "description": "", "currency": "USD",
                  "price": float(x), "acres": 1.0, "lat": None, "lon": None,
                  "url": "https://www.zillow.com/homedetails/%s" % x} for x in html.split("} ")[1].split()]
-    monkeypatch.setattr(lf, "parse_zillow", parse)
+    monkeypatch.setattr(zillow, "parse_zillow", parse)
 
 
 def test_zillow_url_price_range():
-    q = lf.requests.utils.unquote(lf.zillow_url("california", 2, floor=10000, ceil=19999))
+    q = requests.utils.unquote(zillow_url("california", 2, floor=10000, ceil=19999))
     assert '"price":{"min":10000,"max":19999}' in q and "/ca/land/2_p/" in q
-    assert '"price":{"min":1000}' in lf.requests.utils.unquote(lf.zillow_url("california", 1))
+    assert '"price":{"min":1000}' in requests.utils.unquote(zillow_url("california", 1))
 
 
 def test_zillow_state_is_covered_up_to_the_reach(store, zillow_parse):
     site = FakeZillow(range(500, 1_000_000, 20))
-    lf.crawl_zillow_one(site, store, "california", args())
+    crawl_zillow_one(site, store, "california", args())
     got = prices_of(store)
     assert all(n >= 12 for n in per_slice(got)), per_slice(got)
     assert min(got) >= 1000 and max(got) < 200000  # nothing under Zillow's $1,000 placeholder floor
@@ -186,23 +193,23 @@ def test_zillow_state_is_covered_up_to_the_reach(store, zillow_parse):
 
 def test_zillow_boosted_state_takes_several_pages_a_slice(store, zillow_parse):
     site = FakeZillow(range(500, 1_000_000, 20))
-    lf.crawl_zillow_one(site, store, "california", args(more={"california": 2000}))
+    crawl_zillow_one(site, store, "california", args(more={"california": 2000}))
     assert all(n >= 100 for n in per_slice(prices_of(store)))
 
 
 def test_zillow_state_with_few_lots_stops_at_the_reach(store, zillow_parse):
     site = FakeZillow([3000, 9000, 150000, 4000000])
-    lf.crawl_zillow_one(site, store, "rhode-island", args())
+    crawl_zillow_one(site, store, "rhode-island", args())
     assert prices_of(store) == [3000, 9000, 150000]
     assert store.searches["zillow rhode-island"]["stop"] == "price reached"
     assert len(site.calls) == 1  # so few that the whole range is one page: no slices
-    lf.crawl_zillow_one(site, store, "rhode-island", args())
+    crawl_zillow_one(site, store, "rhode-island", args())
     assert len(site.calls) == 1  # and a rerun has nothing left to do
 
 
 def test_small_market_is_read_straight_through_cheapest_first(store):
     site = FakeLandWatch(range(1000, 181000, 1000))  # 180 lots under the reach: fewer than the 250 wanted
-    lf.crawl_landwatch_one(site, store, "vermont", args())
+    crawl_landwatch_one(site, store, "vermont", args())
     assert prices_of(store) == list(range(1000, 181000, 1000))
     assert len(site.urls) == 8 and all("price-0-199999" in u for u in site.urls)  # 180 lots, 25 a page
     assert store.searches["landwatch vermont"]["stop"] == "price reached"
@@ -217,8 +224,8 @@ def test_slices_are_in_the_sites_currency(store):
         return [{"source": "kijiji", "country": "CA", "region": "NS", "title": "lot", "description": "5 acres",
                  "price": float(band[0] + k), "currency": "CAD", "acres": 5.0, "lat": None, "lon": None,
                  "url": "https://www.kijiji.ca/v/%d-%d" % (band[0], k)} for k in range(40)], 5000, 40
-    lf.crawl_sliced(store, "kijiji nova-scotia", args(), "land", lambda band, p: "https://x/%d-%d/%d" % (band + (p,)),
-                    load, 40, currency="CAD", floor=1400)
+    crawl_sliced(store, "kijiji nova-scotia", args(), "land", lambda band, p: "https://x/%d-%d/%d" % (band + (p,)),
+                 load, 40, currency="CAD", floor=1400)
     assert bands[0] == (1400, 279999)  # the whole range: the floor up to $200,000
     bands = list(dict.fromkeys(bands[1:]))
     assert bands[0] == (1400, 13999) and bands[1] == (14000, 27999) and bands[-1] == (266000, 279999)
@@ -235,7 +242,7 @@ def test_page_cap_is_shared_out_so_the_dear_slices_are_reached(store):
         return [{"source": "olx", "country": "PL", "region": "PL", "title": "lot %d" % k, "description": "",
                  "price": None if k else float(band[0] + p), "currency": "USD", "acres": 5.0, "lat": None, "lon": None,
                  "url": "https://x/%d-%d-%d" % (band[0], p, k)} for k in range(40)], 100000, 40
-    lf.crawl_sliced(store, "olx poland", args(), "land", lambda band, p: "https://x/%d-%d/%d" % (band + (p,)), load, 40)
+    crawl_sliced(store, "olx poland", args(), "land", lambda band, p: "https://x/%d-%d/%d" % (band + (p,)), load, 40)
     per_band = __import__("collections").Counter(bands[1:])
     assert len(per_band) == 20 and set(per_band.values()) == {2}  # 30 pages -> two for each of the 20 slices
     assert store.searches["olx poland"]["stop"] == "page cap"

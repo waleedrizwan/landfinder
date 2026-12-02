@@ -1,18 +1,18 @@
-#!/usr/bin/env python3
 """Land Finder's dashboard: a window showing what a run is doing right now.
 
-landfinder.py rewrites data/progress.json every 2 seconds while it runs (and opens this window unless --no-dashboard);
+A run rewrites data/progress.json every 2 seconds (and opens this window unless --no-dashboard);
 this reads it and draws it. No server: the two talk through that file. The Stop button writes data/stop, which ends
 the run the way Ctrl-C does: the pages in progress finish, everything collected is saved, and the site is built.
 
-    .venv/bin/python dashboard.py [data-dir]     # open it by hand, e.g. for a run started elsewhere
+    .venv/bin/python -m landfinder.dashboard [data-dir]     # open it by hand, e.g. for a run started elsewhere
 """
 import colorsys, json, os, sys, time
 import tkinter as tk
 from tkinter import font as tkfont, messagebox, ttk
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-DATA = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "data")
+from . import paths
+
+DATA = sys.argv[1] if len(sys.argv) > 1 else paths.DATA
 PROGRESS = os.path.join(DATA, "progress.json")
 STALE_S = 15  # no update for this long (and not ended): the scraper is probably gone
 SLOW_S = 45  # a window this long on one page is stuck or walled
@@ -187,7 +187,7 @@ class Dashboard:
         d, age = self.read()
         if d is None:
             self.phase.configure(text="waiting for landfinder to start", foreground=self.muted)
-            self.meta.configure(text="no %s yet" % os.path.relpath(PROGRESS, HERE))
+            self.meta.configure(text="no %s yet" % os.path.relpath(PROGRESS, paths.ROOT))
         else:
             self.render(d, age)
         self.root.after(2000, self.refresh)

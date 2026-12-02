@@ -63,7 +63,7 @@ const html = (body, status, headers = {}) =>
 // only a path on this site, never an outside URL, so the login form can't be used to send people elsewhere
 const safeNext = p => (typeof p === "string" && /^\/(?!\/)/.test(p) && p !== "/login") ? p : "/";
 
-// the Privacy, Terms and Open source pages (legal/, copied into site/ by build_site) are readable before logging in;
+// the Privacy, Terms and Open source pages (landfinder/templates/legal/, copied into site/) are readable before logging in;
 // Cloudflare Pages may serve them with or without ".html"
 const PUBLIC = /^\/(privacy|terms|licenses)(\.html)?$|^\/legal\.css$/;
 

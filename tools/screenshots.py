@@ -8,7 +8,7 @@ import functools, http.server, os, sys, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from chrome import Chrome  # noqa: E402
+from landfinder.scrape.chrome import Chrome  # noqa: E402
 
 SITE, OUT = os.path.join(ROOT, "site"), os.path.join(ROOT, "docs", "screenshots")
 # the disclaimer only shows on a first visit; the shots show the page as a returning visitor sees it

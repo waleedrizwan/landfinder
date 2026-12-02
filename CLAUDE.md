@@ -19,6 +19,6 @@ tools/browse.sh URL "goal" --json        # final url, text, indexed controls and
 - `status: done` is the agent's own claim. Confirm the outcome from the printed URL and page text.
 - Goals cost TypeSafe + OpenRouter calls; a plain read costs nothing. Keep goals narrow ("open X", "filter to Y,
   stop when results show"). It has a 60-action budget.
-- Use it for looking, not scraping: the scraper itself is `landfinder.py` with Playwright. Load slow-to-anger
+- Use it for looking, not scraping: the scraper itself is `landfinder/`, which drives its own Chrome. Load slow-to-anger
   sites (Properstar, LandWatch, HOMES) gently, a page every ~10 s.
 - It can't handle iframes, shadow DOM, file uploads or pop-up tabs.

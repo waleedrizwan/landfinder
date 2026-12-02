@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 mkdir -p logs
 LOG="logs/daily-$(date +%F).log"
-if pgrep -f "landfinder.py" >/dev/null; then
+if pgrep -f -- '-m landfinder( |$)' >/dev/null; then
   echo "$(date) another landfinder run is active; skipping" >> "$LOG"; exit 0
 fi
 {

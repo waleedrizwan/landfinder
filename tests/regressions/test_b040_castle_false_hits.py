@@ -3,11 +3,12 @@ Castles now come from titles only, address titles don't count, a lone castle wor
 castle subtype needs CASTLE_MIN_M2 of floor space unless the title says castle."""
 import pytest
 
-import landfinder as lf
+from landfinder.listings.check import finalize
+from landfinder.listings.kinds import properstar_castle_title, special_tags
 
 
 def tags(source, title, description="", title_en=None, **extra):
-    return lf.special_tags(dict(source=source, title=title, title_en=title_en, description=description, **extra))
+    return special_tags(dict(source=source, title=title, title_en=title_en, description=description, **extra))
 
 
 @pytest.mark.parametrize("source,title,description,title_en", [
@@ -46,18 +47,18 @@ def test_romanian_conac_in_an_olx_title_still_counts():
 
 
 def test_properstar_castle_subtype_needs_floor_space():
-    assert lf.properstar_castle_title("House 58 m² with garden in Château-d'Oléron", 58) == \
+    assert properstar_castle_title("House 58 m² with garden in Château-d'Oléron", 58) == \
         "House 58 m² with garden in Château-d'Oléron"
-    assert lf.properstar_castle_title("Woodside Villa, 11 Sydenham Hill, London", None) == "Woodside Villa, 11 Sydenham Hill, London"
-    assert lf.properstar_castle_title("Home for sale in Vinica, Croatia", 3888) == "Castle: Home for sale in Vinica, Croatia"
-    assert lf.properstar_castle_title("Medieval castle in Umbria", 90) == "Medieval castle in Umbria"  # says so itself
+    assert properstar_castle_title("Woodside Villa, 11 Sydenham Hill, London", None) == "Woodside Villa, 11 Sydenham Hill, London"
+    assert properstar_castle_title("Home for sale in Vinica, Croatia", 3888) == "Castle: Home for sale in Vinica, Croatia"
+    assert properstar_castle_title("Medieval castle in Umbria", 90) == "Medieval castle in Umbria"  # says so itself
 
 
 def test_saved_small_subtype_castles_lose_the_prefix(rates):
-    rec = lf.finalize(dict(source="properstar", title="Castle: House 3 rooms 70 m² with garden", living_m2=70,
-                           price=270000, currency="EUR", url="u", country="FR"), rates)
+    rec = finalize(dict(source="properstar", title="Castle: House 3 rooms 70 m² with garden", living_m2=70,
+                        price=270000, currency="EUR", url="u", country="FR"), rates)
     assert rec["title"] == "House 3 rooms 70 m² with garden"
     assert "castle" not in rec["tags"]
-    big = lf.finalize(dict(source="properstar", title="Castle: Home for sale in Amer, Spain", living_m2=747,
-                           price=1450000, currency="EUR", url="v", country="ES"), rates)
+    big = finalize(dict(source="properstar", title="Castle: Home for sale in Amer, Spain", living_m2=747,
+                        price=1450000, currency="EUR", url="v", country="ES"), rates)
     assert big["title"] == "Castle: Home for sale in Amer, Spain" and "castle" in big["tags"]

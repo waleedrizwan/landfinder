@@ -1,4 +1,4 @@
-"""Build geo/admin1_points.tsv.gz from GeoNames' cities1000.txt and admin1CodesASCII.txt (CC BY 4.0): one line per
+"""Build landfinder/geo/admin1_points.tsv.gz from GeoNames' cities1000.txt and admin1CodesASCII.txt (CC BY 4.0): one line per
 place with 1,000+ people: country, latitude, longitude (2 decimals) and the state, province or region it is in
 ("Ontario", "Kyiv Oblast"). The site's Province/state list gives each listing the province of its nearest place.
 
@@ -14,7 +14,7 @@ with open(sys.argv[2], encoding="utf-8") as f:
         code, name, ascii_name, _ = line.rstrip("\n").split("\t")
         names[code] = name
 
-out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "geo", "admin1_points.tsv.gz")
+out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "landfinder", "geo", "admin1_points.tsv.gz")
 seen = set()
 with open(sys.argv[1], encoding="utf-8") as f:
     for line in f:

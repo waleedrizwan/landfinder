@@ -1,5 +1,5 @@
-# Runtime dependencies for landfinder.py (run.sh installs these into .venv).
+# Runtime dependencies (run.sh installs these into .venv).
 requests>=2.31
 beautifulsoup4>=4.12
 lxml>=5.0
-browser-use>=1.0.9,<2  # drives real Chrome over CDP (chrome.py); needs Python 3.11+
+browser-use>=1.0.9,<2  # drives real Chrome over CDP (landfinder/scrape/chrome.py); needs Python 3.11+

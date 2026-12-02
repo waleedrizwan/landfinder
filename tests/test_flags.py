@@ -1,7 +1,10 @@
 """Sanity flags that keep monthly payments, leases, placeholders and per-m2 prices out of the ranking."""
 import pytest
 
-import landfinder as lf
+from landfinder.listings.check import finalize
+from landfinder.listings.flags import believable_flags
+from landfinder.output.site import site_codes
+from landfinder.sources.landwatch import landwatch_card, landwatch_full_description, parse_landwatch
 from conftest import fixture_html
 
 
@@ -13,18 +16,18 @@ def rec(**kw):
 
 
 def flags_for(rates, **kw):
-    return lf.finalize(rec(**kw), rates)["flags"]
+    return finalize(rec(**kw), rates)["flags"]
 
 
 def test_clean_listing_has_no_flags(rates):
-    r = lf.finalize(rec(price=18000, currency="EUR", acres=2.0), rates)
+    r = finalize(rec(price=18000, currency="EUR", acres=2.0), rates)
     assert r["flags"] == ""
     assert r["price_usd"] == pytest.approx(20000)
     assert r["usd_per_acre"] == pytest.approx(10000)
 
 
 def test_no_area(rates):
-    r = lf.finalize(rec(acres=None), rates)
+    r = finalize(rec(acres=None), rates)
     assert r["flags"] == "no land area listed"
     assert r["usd_per_acre"] is None
 
@@ -72,24 +75,24 @@ def test_sale_mentions_of_months_and_acres_are_not_flagged(rates, kw):
 
 
 def test_nan_or_negative_area_is_no_area(rates):
-    assert lf.finalize(rec(acres=float("nan")), rates)["acres"] is None
-    assert lf.finalize(rec(acres=-2), rates)["acres"] is None
-    assert "no land area listed" in lf.finalize(rec(acres=float("inf")), rates)["flags"]
+    assert finalize(rec(acres=float("nan")), rates)["acres"] is None
+    assert finalize(rec(acres=-2), rates)["acres"] is None
+    assert "no land area listed" in finalize(rec(acres=float("inf")), rates)["flags"]
 
 
 @pytest.mark.parametrize("source", ["homes", "ieichiba"])
 def test_akiya_houses_are_not_flagged(rates, source):
     # on the akiya sites the empty house is what you buy, so it ranks with the land, even at ¥0
-    r = lf.finalize(rec(kind="houses", source=source, currency="JPY", price=0, acres=0.05,
-                        url="https://www.homes.co.jp/akiyabank/b-1/"), rates)
+    r = finalize(rec(kind="houses", source=source, currency="JPY", price=0, acres=0.05,
+                     url="https://www.homes.co.jp/akiyabank/b-1/"), rates)
     assert r["flags"] == ""
     assert r["type"] == "house"
 
 
 def test_other_house_sections_are_flagged(rates):
-    r = lf.finalize(rec(kind="houses", source="olx", price=20000), rates)
+    r = finalize(rec(kind="houses", source="olx", price=20000), rates)
     assert "house listing" in r["flags"]
-    assert lf.believable_flags(r["flags"])  # shown when you pick House on the site
+    assert believable_flags(r["flags"])  # shown when you pick House on the site
 
 
 def test_very_low_price_per_acre_is_checked(rates):
@@ -99,41 +102,41 @@ def test_very_low_price_per_acre_is_checked(rates):
 
 
 def test_kijiji_reparses_area_from_text(rates):
-    r = lf.finalize(rec(source="kijiji", currency="CAD", price=30000, acres=None, title="Wooded lot, 2.5 acres"), rates)
+    r = finalize(rec(source="kijiji", currency="CAD", price=30000, acres=None, title="Wooded lot, 2.5 acres"), rates)
     assert r["acres"] == 2.5
 
 
 # --- down payments and monthly payments entered as the price (LandWatch) ---
 
 def test_down_payment_swapped_for_cash_price(rates):
-    r = lf.finalize(rec(source="landwatch", price=380, acres=1.0,
-                        description="Only $2,700 cash! Or $380 down and $99/mo."), rates)
+    r = finalize(rec(source="landwatch", price=380, acres=1.0,
+                     description="Only $2,700 cash! Or $380 down and $99/mo."), rates)
     assert r["price"] == 2700
     assert r["listed_price"] == 380
     assert "listed price is the down payment" not in r["flags"]
 
 
 def test_down_payment_without_cash_price_is_flagged(rates):
-    r = lf.finalize(rec(source="landwatch", price=500, acres=1.0,
-                        description="Owner financing. $500 down, call for details."), rates)
+    r = finalize(rec(source="landwatch", price=500, acres=1.0,
+                     description="Owner financing. $500 down, call for details."), rates)
     assert r["price"] == 500
     assert "listed price is the down payment" in r["flags"]
 
 
 def test_down_payment_fix_only_for_landwatch(rates):
-    r = lf.finalize(rec(source="properstar", price=380, description="Only $2,700 cash! Or $380 down."), rates)
+    r = finalize(rec(source="properstar", price=380, description="Only $2,700 cash! Or $380 down."), rates)
     assert r["price"] == 380
 
 
 def test_real_monthly_price_listing_is_never_shown_at_the_monthly_price(rates):
     """A real LandWatch card priced at $47 that is really '$47/mo'. Re-read with its full description
     (as verify_cheapest does), it must stay flagged so it never ranks as $47 land."""
-    card = lf.parse_landwatch(fixture_html("landwatch_search.html"), "new-mexico")[0][0]
+    card = parse_landwatch(fixture_html("landwatch_search.html"), "new-mexico")[0][0]
     assert card["price"] == 47
-    card["description"] = lf.landwatch_full_description(fixture_html("landwatch_detail.html"))
-    r = lf.finalize(card, rates)
+    card["description"] = landwatch_full_description(fixture_html("landwatch_detail.html"))
+    r = finalize(card, rates)
     assert r["flags"] not in ("", "no land area listed")
-    assert lf.site_codes(r["flags"])
+    assert site_codes(r["flags"])
 
 
 # --- flag text -> one-letter codes used by the website ---
@@ -150,13 +153,13 @@ def test_real_monthly_price_listing_is_never_shown_at_the_monthly_price(rates):
     ("wanted ad - not a listing", "W"),
 ])
 def test_site_codes(flags, codes):
-    assert lf.site_codes(flags) == codes
+    assert site_codes(flags) == codes
 
 
 def test_site_codes_are_unique(rates):
     # a $1 Kijiji ad hits both 'price too low' and 'price too low for Canada': one L, shown once
-    r = lf.finalize(rec(source="kijiji", currency="CAD", price=1, acres=None), rates)
-    codes = lf.site_codes(r["flags"])
+    r = finalize(rec(source="kijiji", currency="CAD", price=1, acres=None), rates)
+    codes = site_codes(r["flags"])
     assert codes.count("L") == 1
     assert len(codes) == len(set(codes))
 
@@ -179,7 +182,7 @@ def test_every_flag_text_has_a_site_code(rates):
     for kw in cases:
         texts += [t for t in flags_for(rates, **kw).split("; ") if t]
     for t in texts:
-        assert lf.site_codes(t), "no site code for flag %r" % t
+        assert site_codes(t), "no site code for flag %r" % t
 
 
 # ---- found by auditing the listings the site showed on 2026-11-10
@@ -227,11 +230,11 @@ def test_cheap_ruin_is_still_a_house_price(rates):
 
 def test_landwatch_home_card_title_and_floor_area(rates):
     card = " | 3 beds | • | 2 baths | • | 3,217 sqft | 191 Dapplegray, Bell Canyon, CA, 91307, Ventura County | Agent"
-    assert lf.landwatch_card(card) == ("191 Dapplegray, Bell Canyon, CA, 91307, Ventura County", pytest.approx(298.9, abs=0.1))
-    assert lf.landwatch_card(" | 414,255 sqft | 9.51 Ac, Beryl, UT, 84714, Iron County") == ("9.51 Ac, Beryl, UT, 84714, Iron County", None)
+    assert landwatch_card(card) == ("191 Dapplegray, Bell Canyon, CA, 91307, Ventura County", pytest.approx(298.9, abs=0.1))
+    assert landwatch_card(" | 414,255 sqft | 9.51 Ac, Beryl, UT, 84714, Iron County") == ("9.51 Ac, Beryl, UT, 84714, Iron County", None)
     # a home card saved with the old "•" title is repaired, and a rent listed as a sale price is caught by its floor area
-    r = lf.finalize({"source": "landwatch", "country": "US", "title": "•", "kind": "houses", "price": 10750, "currency": "USD",
-                     "acres": 1.0, "url": "https://www.landwatch.com/ventura-county-california-homes-for-sale/pid/1",
-                     "description": "Resort-style estate | $10,750 | • | 1 acres" + card}, rates)
+    r = finalize({"source": "landwatch", "country": "US", "title": "•", "kind": "houses", "price": 10750, "currency": "USD",
+                  "acres": 1.0, "url": "https://www.landwatch.com/ventura-county-california-homes-for-sale/pid/1",
+                  "description": "Resort-style estate | $10,750 | • | 1 acres" + card}, rates)
     assert r["title"].startswith("191 Dapplegray")
     assert "under $40 per m2" in r["flags"]

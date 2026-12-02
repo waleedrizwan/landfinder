@@ -75,7 +75,7 @@ td.rank{color:var(--soft);font-size:13px;width:44px;padding-top:15px}
 td.price{width:140px}
 .p{display:block;font-size:21px;font-weight:700;letter-spacing:-.01em;line-height:1.15}
 .own{display:block;font-size:12.5px;color:var(--soft);margin-top:3px}
-/* deal_scores() in landfinder.py: priced far below comparable land nearby */
+/* deal_scores() in listings/deals.py: priced far below comparable land nearby */
 .deal{display:inline-block;margin-top:5px;padding:1px 7px;border-radius:9px;font-size:12px;font-weight:700;color:var(--good);background:var(--goodbg)}
 .deal.S{color:var(--paper);background:var(--good)}
 .dealwhy{color:var(--good);font-size:13px;margin-top:2px}
@@ -963,7 +963,7 @@ const free = r => price(r) === 0;
 const feeNote = r => { if (!free(r)) return ""; const [line, more] = FEES[r[3]] || FEES[""];
   return `<details class="fees"><summary>${esc(line)}</summary><p>${esc(more)}</p></details>`; };
 const ownLine = r => free(r) ? "plus transfer costs" : converted(r) ? (r[14] ? `${digits(r[14])} ${r[15]}` : "") : (price(r) ? `${digits(price(r))} ${CUR}` : "");
-// "Steal: 18% of the ~$94,000 typical for 40 nearby listings this size", from deal_scores() in landfinder.py
+// "Steal: 18% of the ~$94,000 typical for 40 nearby listings this size", from deal_scores() in listings/deals.py
 const dealWhy = r => r[20] ? `${DEAL[r[20]]}: ${Math.max(1, Math.round(r[1] / r[21] * 100))}% of the ~${money(r[21] * RATE)} typical for ${r[22]} nearby listings this size` : "";
 const dealBadge = r => r[20] ? `<span class="deal ${r[20]}" title="${esc(dealWhy(r))}">${DEAL[r[20]]}</span>` : "";
 const priceCell = r => `<span class="p">${money(price(r))}</span>${ownLine(r) ? `<span class="own">${ownLine(r)}</span>` : ""}${dealBadge(r)}`;

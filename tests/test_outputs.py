@@ -1,10 +1,19 @@
 """build_outputs: the cross-listing checks, de-duplication, results.csv, report.html and the static site."""
-import csv, json, re
+import csv, json, os, re
 from datetime import datetime, timedelta
 
 import pytest
 
-import landfinder as lf
+from landfinder import paths
+from landfinder.listings.check import finalize
+from landfinder.listings.deals import DEAL_COMPS, DEAL_MIN_COMPS, deal_scores
+from landfinder.listings.duplicates import collapse_similar, same_title
+from landfinder.output import site
+from landfinder.output.report import COLS, build_outputs
+from landfinder.output.site import BLURB_CHARS, build_site, site_blurb
+from landfinder.sources.kijiji import parse_kijiji
+from landfinder.sources.landwatch import parse_landwatch
+from landfinder.sources.properstar import parse_properstar
 from conftest import FakeStore, fixture_html
 
 NOW = datetime(2026, 10, 22, 6, 30)
@@ -17,9 +26,9 @@ def stamp(days_ago=0):
 
 
 def fixture_records():
-    recs = lf.parse_properstar(fixture_html("properstar_search.html"), "paraguay")[0]
-    recs += lf.parse_landwatch(fixture_html("landwatch_search.html"), "new-mexico")[0]
-    recs += lf.parse_kijiji(fixture_html("kijiji_search.html"), "nova-scotia")[0]
+    recs = parse_properstar(fixture_html("properstar_search.html"), "paraguay")[0]
+    recs += parse_landwatch(fixture_html("landwatch_search.html"), "new-mexico")[0]
+    recs += parse_kijiji(fixture_html("kijiji_search.html"), "nova-scotia")[0]
     return recs
 
 
@@ -52,7 +61,7 @@ def built(workdir):
                  "url": "https://www.landwatch.com/old/pid/1", "scraped_at": stamp(days_ago=10)})
     for r in recs:
         r.setdefault("scraped_at", stamp())
-    lf.build_outputs(FakeStore(recs), english=False)
+    build_outputs(FakeStore(recs), english=False)
     with open(workdir / "site" / "data.json") as f:
         data = json.load(f)
     with open(workdir / "site" / "index.html") as f:
@@ -73,7 +82,7 @@ def test_writes_all_outputs(built):
 def test_results_csv_is_cheapest_total_first(built):
     prices = [float(r["price_usd"]) for r in built["csv"] if r["price_usd"]]
     assert prices == sorted(prices)
-    assert list(built["csv"][0]) == lf.COLS
+    assert list(built["csv"][0]) == COLS
 
 
 def test_reposted_parcel_is_kept_once(built):
@@ -118,7 +127,8 @@ def test_cheapest_believable_listing(built):
 
 
 def test_index_html_is_the_template(built):
-    assert built["page"] == (built["dir"] / "templates" / "site.html").read_text()
+    with open(os.path.join(paths.TEMPLATES, "site.html")) as f:
+        assert built["page"] == f.read()
 
 
 def test_report_html_has_the_data(built):
@@ -131,14 +141,14 @@ def test_same_title():
     cut = "Lot (PID 70257423) Old Port Medway Road Beach Meadows, Nova Scot"
     full = "(PID 70257423) Old Port Medway Road Beach Meadows, Nova Scotia"
     norm = lambda s: re.sub(r"[^a-z0-9]", "", re.sub(r"^\s*lot\b", "", s.lower()))
-    assert lf.same_title(norm(cut), cut, norm(full), full, "kijiji")
-    assert lf.same_title(norm(full), full, norm(cut), cut, "kijiji")
+    assert same_title(norm(cut), cut, norm(full), full, "kijiji")
+    assert same_title(norm(full), full, norm(cut), cut, "kijiji")
     # a short generic title is not a cut-off copy of a longer, different one
     short, other = "$45,000 - Residential Lot for sale", "$45,000 - Residential Lot for sale in St-Joachim"
-    assert not lf.same_title(norm(short), short, norm(other), other, "kijiji")
+    assert not same_title(norm(short), short, norm(other), other, "kijiji")
     # the 64-character cut-off is a Kijiji thing only
-    assert not lf.same_title(norm(cut), cut, norm(full), full, "properstar")
-    assert lf.same_title("abc", "ABC", "abc", "abc", "properstar")
+    assert not same_title(norm(cut), cut, norm(full), full, "properstar")
+    assert same_title("abc", "ABC", "abc", "abc", "properstar")
 
 
 def castle_records():
@@ -157,7 +167,7 @@ def castle_records():
 
 
 def test_castles_are_tagged_and_dont_skew_the_land_checks(workdir):
-    lf.build_outputs(FakeStore(castle_records()), english=False)
+    build_outputs(FakeStore(castle_records()), english=False)
     rows = json.loads((workdir / "site" / "data.json").read_text())["rows"]
     castles = sorted((r for r in rows if "castle" in r[URL]), key=lambda r: r[PRICE])
     assert [r[PRICE] for r in castles] == [105000, 150000]
@@ -176,7 +186,7 @@ def test_collapse_folds_realtor_and_kijiji_by_mls_number():
     other = {"source": "realtor", "country": "CA", "price_usd": 2143.0, "title": "Lot 277 Yorke Street",
              "region": "Sydney Mines, NS, B1V3C8", "description": "Vacant Land | 0.0534 ac | MLS® 202627277",
              "acres": 0.0534, "lat": 46.24, "lon": -60.22, "flags": []}
-    out = lf.collapse_similar([kijiji, realtor, other])
+    out = collapse_similar([kijiji, realtor, other])
     assert [r["title"] for r in out] == ["Lot 276 Yorke Street", "Lot 277 Yorke Street"]  # the fuller REALTOR.ca record stands for both
     assert out[0]["similar"] == 1 and out[1]["similar"] == 0
 
@@ -184,42 +194,43 @@ def test_collapse_folds_realtor_and_kijiji_by_mls_number():
 def test_site_data_is_split_into_files_cloudflare_accepts(workdir, rates, monkeypatch):
     """Cloudflare Pages refuses a file over 25 MiB: past a size, rows go to data-2.json... listed in data.json.
     data.json holds the cheapest, and index.html names the other files so the page fetches them alongside it."""
-    import glob, os
-    monkeypatch.setattr(lf, "SITE_PART_BYTES", 2000)
-    monkeypatch.setattr(lf, "SITE_FIRST_BYTES", 1000)
-    recs = [lf.finalize({"source": "landwatch", "country": "US", "region": "Deming, NM", "title": "Lot %d" % i,
-                         "description": "", "price": 5000 + i, "currency": "USD", "acres": 1.0, "lat": 32.2, "lon": -107.7,
-                         "url": "https://www.landwatch.com/x/pid/%d" % i, "scraped_at": "2026-11-10T10:00:00"}, rates)
+    import glob
+    monkeypatch.setattr(site, "SITE_PART_BYTES", 2000)
+    monkeypatch.setattr(site, "SITE_FIRST_BYTES", 1000)
+    recs = [finalize({"source": "landwatch", "country": "US", "region": "Deming, NM", "title": "Lot %d" % i,
+                      "description": "", "price": 5000 + i, "currency": "USD", "acres": 1.0, "lat": 32.2, "lon": -107.7,
+                      "url": "https://www.landwatch.com/x/pid/%d" % i, "scraped_at": "2026-11-10T10:00:00"}, rates)
             for i in range(60)]
-    site = os.path.join(str(workdir), "site")
-    os.makedirs(site, exist_ok=True)
-    open(os.path.join(site, "data-9.json"), "w").write("{}")  # left over from a bigger run
-    lf.build_site(recs, rates)
-    d = json.load(open(os.path.join(site, "data.json")))
-    assert d["more"] and not os.path.exists(os.path.join(site, "data-9.json"))
-    rows = d["rows"] + [r for name in d["more"] for r in json.load(open(os.path.join(site, name)))["rows"]]
+    folder = str(workdir / "site")
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, "data-9.json"), "w").write("{}")  # left over from a bigger run
+    build_site(recs, rates)
+    d = json.load(open(os.path.join(folder, "data.json")))
+    assert d["more"] and not os.path.exists(os.path.join(folder, "data-9.json"))
+    rows = d["rows"] + [r for name in d["more"] for r in json.load(open(os.path.join(folder, name)))["rows"]]
     assert sorted(r[5] for r in rows) == sorted("Lot %d" % i for i in range(60))
-    assert all(os.path.getsize(f) < 4000 for f in glob.glob(os.path.join(site, "data*.json")))
+    assert all(os.path.getsize(f) < 4000 for f in glob.glob(os.path.join(folder, "data*.json")))
     assert [r[1] for r in rows] == sorted(r[1] for r in rows)  # cheapest first, across the files
-    assert len(json.dumps(d["rows"])) < 1500 < len(json.dumps(json.load(open(os.path.join(site, d["more"][0])))["rows"]))
-    assert "const MORE = %s;" % json.dumps(d["more"]) in open(os.path.join(site, "index.html")).read()
-    lf.SITE_PART_BYTES = lf.SITE_FIRST_BYTES = 12_000_000
-    lf.build_site(recs, rates)  # small enough for one file: no "more", no extra files
-    assert "more" not in json.load(open(os.path.join(site, "data.json")))
-    assert not glob.glob(os.path.join(site, "data-*.json"))
-    assert "const MORE = [];" in open(os.path.join(site, "index.html")).read()
+    assert len(json.dumps(d["rows"])) < 1500 < len(json.dumps(json.load(open(os.path.join(folder, d["more"][0])))["rows"]))
+    assert "const MORE = %s;" % json.dumps(d["more"]) in open(os.path.join(folder, "index.html")).read()
+    monkeypatch.setattr(site, "SITE_PART_BYTES", 12_000_000)
+    monkeypatch.setattr(site, "SITE_FIRST_BYTES", 12_000_000)
+    build_site(recs, rates)  # small enough for one file: no "more", no extra files
+    assert "more" not in json.load(open(os.path.join(folder, "data.json")))
+    assert not glob.glob(os.path.join(folder, "data-*.json"))
+    assert "const MORE = [];" in open(os.path.join(folder, "index.html")).read()
 
 
 def test_site_blurb():
     """The list shows the start of English descriptions, cut at a word; nothing from other languages or repeats of the title."""
     long = "Discover the perfect opportunity to create your own haven in the heart of Luna County, New Mexico. " * 3
-    b = lf.site_blurb({"source": "landwatch", "title": "La Susida Rd", "description": long})
-    assert b.endswith("…") and len(b) <= lf.BLURB_CHARS + 1 and b.startswith("Discover the perfect")
-    assert lf.site_blurb({"source": "olx", "title": "Działka", "description": "Sprzedam działkę"}) is None
-    assert lf.site_blurb({"source": "kijiji", "title": "Terrain", "description": "Terrain à vendre près du lac"}) is None
-    assert lf.site_blurb({"source": "landwatch", "title": "Big lot in Deming", "description": "Big lot in Deming, NM"}) is None
-    assert lf.site_blurb({"source": "zillow", "title": "0 Main St", "description": "Lot / Land for sale | 256 days on Zillow | -- sqft"}) == "256 days on Zillow"
-    assert lf.site_blurb({"source": "zillow", "title": "0 Main St", "description": "Lot / Land for sale | 12 hours ago | 1 acres lot"}) == "Listed 12 hours ago · 1 acres lot"
+    b = site_blurb({"source": "landwatch", "title": "La Susida Rd", "description": long})
+    assert b.endswith("…") and len(b) <= BLURB_CHARS + 1 and b.startswith("Discover the perfect")
+    assert site_blurb({"source": "olx", "title": "Działka", "description": "Sprzedam działkę"}) is None
+    assert site_blurb({"source": "kijiji", "title": "Terrain", "description": "Terrain à vendre près du lac"}) is None
+    assert site_blurb({"source": "landwatch", "title": "Big lot in Deming", "description": "Big lot in Deming, NM"}) is None
+    assert site_blurb({"source": "zillow", "title": "0 Main St", "description": "Lot / Land for sale | 256 days on Zillow | -- sqft"}) == "256 days on Zillow"
+    assert site_blurb({"source": "zillow", "title": "0 Main St", "description": "Lot / Land for sale | 12 hours ago | 1 acres lot"}) == "Listed 12 hours ago · 1 acres lot"
 
 
 def deal_market(n=48):
@@ -246,12 +257,12 @@ def test_deal_scores_tags_steals_and_good_deals_against_nearby_land():
              deal_listing("flagged", 0.2, flags="lease/rental"), deal_listing("house", 0.2, type="house"),
              deal_listing("big-steal", 0.2, acres=10)]  # its comparables are scaled to 10 acres, not compared per acre
     recs = deal_market() + picks
-    lf.deal_scores(recs)
+    deal_scores(recs)
     got = {r["title"]: r["deal"] for r in picks}
     assert got == {"steal": "steal", "good": "good deal", "fair": "", "too-cheap-to-trust": "", "flagged": "",
                    "house": "", "big-steal": "steal"}
     steal = picks[0]
-    assert steal["deal_n"] == lf.DEAL_COMPS and 0.8 < 10000 * 2 ** 0.6 / steal["deal_usd"] < 1.25
+    assert steal["deal_n"] == DEAL_COMPS and 0.8 < 10000 * 2 ** 0.6 / steal["deal_usd"] < 1.25
     assert picks[4]["deal_usd"] is None and picks[5]["deal_usd"] is None  # flagged listings and houses aren't scored
     assert not any(r["deal"] for r in recs[:48])  # the ordinary market has no deals
 
@@ -259,16 +270,16 @@ def test_deal_scores_tags_steals_and_good_deals_against_nearby_land():
 def test_deal_scores_are_deterministic_and_need_enough_comparables():
     import random
     recs = deal_market() + [deal_listing("steal", 0.2)]
-    first = {r["url"]: (r["deal"], r["deal_usd"]) for r in lf.deal_scores([dict(r) for r in recs])}
+    first = {r["url"]: (r["deal"], r["deal_usd"]) for r in deal_scores([dict(r) for r in recs])}
     for seed in range(3):  # the order listings come in doesn't change any verdict or typical price
         shuffled = [dict(r) for r in recs]
         random.Random(seed).shuffle(shuffled)
-        assert {r["url"]: (r["deal"], r["deal_usd"]) for r in lf.deal_scores(shuffled)} == first
-    few = deal_market(lf.DEAL_MIN_COMPS - 1) + [deal_listing("lonely", 0.2)]
-    lf.deal_scores(few)
+        assert {r["url"]: (r["deal"], r["deal_usd"]) for r in deal_scores(shuffled)} == first
+    few = deal_market(DEAL_MIN_COMPS - 1) + [deal_listing("lonely", 0.2)]
+    deal_scores(few)
     assert few[-1]["deal"] == "" and few[-1]["deal_usd"] is None
     far = deal_market() + [deal_listing("far", 0.2, lat=36.9)]  # ~150 km north: nothing within reach
-    lf.deal_scores(far)
+    deal_scores(far)
     assert far[-1]["deal_usd"] is None
 
 
@@ -276,9 +287,9 @@ def test_site_rows_carry_the_deal_and_its_reason(workdir, rates):
     recs = deal_market() + [deal_listing("steal", 0.2)]
     for r in recs:
         r.update(scraped_at="2026-11-10T10:00:00", price=r["price_usd"], currency="USD", region="Spencer, TN")
-    lf.deal_scores(recs)
-    lf.build_site(recs, rates)
+    deal_scores(recs)
+    build_site(recs, rates)
     rows = json.loads((workdir / "site" / "data.json").read_text())["rows"]
     steal = next(r for r in rows if r[TITLE] == "steal")
-    assert steal[DEAL] == "S" and steal[DEAL_N] == lf.DEAL_COMPS and steal[DEAL_USD] % 100 == 0
+    assert steal[DEAL] == "S" and steal[DEAL_N] == DEAL_COMPS and steal[DEAL_USD] % 100 == 0
     assert all(r[DEAL] == "" and r[DEAL_USD] is None and r[DEAL_N] is None for r in rows if r is not steal)

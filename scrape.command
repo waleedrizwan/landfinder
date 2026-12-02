@@ -6,9 +6,9 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 set -o pipefail
 mkdir -p logs
 LOG="logs/daily-$(date +%F).log"
-if pgrep -f "landfinder.py" >/dev/null; then
+if pgrep -f -- '-m landfinder( |$)' >/dev/null; then
   echo "A scrape is already running; opening its dashboard window."
-  exec .venv/bin/python dashboard.py
+  exec .venv/bin/python -m landfinder.dashboard
 fi
 echo "== start $(date)" | tee -a "$LOG"
 echo "Log: $LOG"

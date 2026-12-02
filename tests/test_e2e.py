@@ -1,5 +1,5 @@
 """Browser smoke tests: build the site from fixture listings, load it in headless Chrome, check it renders.
-Chrome is driven through browser-use (chrome.py). The page is opened on a fake origin; its requests are caught over
+Chrome is driven through browser-use (landfinder/scrape/chrome.py). The page is opened on a fake origin; its requests are caught over
 the DevTools protocol (Fetch) and quietly sent to a file server on 127.0.0.1 instead, and everything outside the page
 itself (fonts, Leaflet, map tiles) is refused. Skip with: pytest -m "not e2e"."""
 import functools, http.server, json, os, threading, time
@@ -7,12 +7,15 @@ from datetime import datetime
 
 import pytest
 
-import landfinder as lf
+from landfinder.output.report import build_outputs
+from landfinder.scrape import chrome
+from landfinder.sources.kijiji import parse_kijiji
+from landfinder.sources.landwatch import parse_landwatch
+from landfinder.sources.properstar import parse_properstar
 from conftest import ROOT, FakeStore, fixture_html
 
 pytestmark = pytest.mark.e2e
 pytest.importorskip("browser_harness")
-chrome = pytest.importorskip("chrome")
 ORIGIN = "http://landfinder.test/"
 VISIBLE = """(s) => { const e = document.querySelector(s); if (!e) return false;
   const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; }"""
@@ -176,12 +179,12 @@ def open_page(pages, site_dir, viewport, first_visit=False):
 
 @pytest.fixture
 def site(workdir):
-    recs = lf.parse_properstar(fixture_html("properstar_search.html"), "paraguay")[0]
-    recs += lf.parse_landwatch(fixture_html("landwatch_search.html"), "new-mexico")[0]
-    recs += lf.parse_kijiji(fixture_html("kijiji_search.html"), "nova-scotia")[0]
+    recs = parse_properstar(fixture_html("properstar_search.html"), "paraguay")[0]
+    recs += parse_landwatch(fixture_html("landwatch_search.html"), "new-mexico")[0]
+    recs += parse_kijiji(fixture_html("kijiji_search.html"), "nova-scotia")[0]
     for r in recs:
         r["scraped_at"] = datetime.now().isoformat(timespec="seconds")
-    lf.build_outputs(FakeStore(recs), english=False)
+    build_outputs(FakeStore(recs), english=False)
     return str(workdir / "site")
 
 

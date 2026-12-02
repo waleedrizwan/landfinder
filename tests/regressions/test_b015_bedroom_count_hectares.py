@@ -1,6 +1,7 @@
 import json
 import pytest
-from conftest import lf
+from landfinder.sources.mercadolibre import meli_acres, parse_meli
+from landfinder.text import ACRE_M2
 
 
 def _page(attrs_texts):
@@ -16,14 +17,14 @@ def _page(attrs_texts):
 
 
 def test_bedroom_count_not_read_as_hectares():
-    out, _, _ = lf.parse_meli(_page(["161 m² cubiertos", "3 habitaciones"]), "ar", kind="houses")
+    out, _, _ = parse_meli(_page(["161 m² cubiertos", "3 habitaciones"]), "ar", kind="houses")
     assert out[0]["acres"] is None
 
 
 def test_abbrev_bedrooms_not_hectares():
-    assert lf.meli_acres("3 hab. | 2 baños") is None
+    assert meli_acres("3 hab. | 2 baños") is None
 
 
 def test_real_lot_after_bedrooms_is_reached():
-    got = lf.meli_acres("3 habitaciones | 500 m² totales")
-    assert got == pytest.approx(500 / lf.ACRE_M2)
+    got = meli_acres("3 habitaciones | 500 m² totales")
+    assert got == pytest.approx(500 / ACRE_M2)

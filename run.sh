@@ -17,4 +17,4 @@ if [ ! -x .venv/bin/python ]; then
   $PY -m venv .venv && .venv/bin/pip install -q --upgrade pip && \
   .venv/bin/pip install -q -r requirements.txt
 fi
-exec .venv/bin/python -W ignore landfinder.py "$@"
+exec .venv/bin/python -W ignore -m landfinder "$@"

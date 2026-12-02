@@ -1,6 +1,6 @@
 import types
 
-import landfinder as lf
+from landfinder.sources.landwatch import crawl_landwatch_one
 
 BOT_CHECK = "<html><head><title>Just a moment</title></head><body><p>Verifying you are human</p></body></html>"
 
@@ -13,7 +13,7 @@ class Browser:
 
 
 class RecStore:
-    """Same page/stop/done/searches contract as lf.Store, in memory."""
+    """Same page/stop/done/searches contract as Store, in memory."""
 
     def __init__(self):
         self.done, self.searches, self.stops, self.pages = set(), {}, [], []
@@ -34,7 +34,7 @@ class RecStore:
 def test_landwatch_non_results_page_is_not_end_of_results(workdir):
     a = types.SimpleNamespace(pages=5, listings=100, house_listings=100)
     store = RecStore()
-    lf.crawl_landwatch_one(Browser(), store, "texas", a)
+    crawl_landwatch_one(Browser(), store, "texas", a)
     assert "end of results" not in store.stops
     assert store.stops == ["fetch failed"]
     assert not store.done  # page stays unmarked so a rerun retries it

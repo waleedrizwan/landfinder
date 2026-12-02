@@ -1,6 +1,6 @@
 import csv
 
-import landfinder as lf
+from landfinder.output.report import build_outputs
 from conftest import FakeStore
 
 
@@ -12,7 +12,7 @@ def _rec(n, title):
 
 def test_untitled_distinct_listings_are_not_deduped(workdir):
     recs = [_rec(1, "•"), _rec(2, "-"), _rec(3, "")]
-    lf.build_outputs(FakeStore(recs), english=False)
+    build_outputs(FakeStore(recs), english=False)
     with open(workdir / "results.csv", newline="") as f:
         urls = {r["url"] for r in csv.DictReader(f)}
     assert urls == {r["url"] for r in recs}

@@ -1,4 +1,4 @@
-"""Build geo/town_population.tsv.gz from GeoNames' cities1000.txt (every place with 1,000+ people, CC BY 4.0):
+"""Build landfinder/geo/town_population.tsv.gz from GeoNames' cities1000.txt (every place with 1,000+ people, CC BY 4.0):
 one line per place: country, state/province code (US and Canada only), population, then its names separated by "|"
 (its own name, ASCII name and alternate names in Latin or Cyrillic letters). The site's City list is sorted with it.
 
@@ -12,7 +12,7 @@ CA_PROVINCES = {"01": "AB", "02": "BC", "03": "MB", "04": "NB", "05": "NL", "07"
 LETTERS = re.compile(r"^[\s\w.'’()-]+$")  # names in Latin or Cyrillic letters, not other scripts
 FOREIGN_SCRIPT = re.compile(r"[^\u0000-ɏЀ-ӿḀ-ỿ\s.'’()-]")
 
-out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "geo", "town_population.tsv.gz")
+out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "landfinder", "geo", "town_population.tsv.gz")
 n = 0
 with open(sys.argv[1], encoding="utf-8") as f, gzip.open(out, "wt", encoding="utf-8") as w:
     for line in f:

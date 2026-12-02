@@ -1,5 +1,5 @@
 import pytest
-import landfinder as lf
+from landfinder.text import acres_from_text
 
 
 @pytest.mark.parametrize("text,acres", [
@@ -8,4 +8,4 @@ import landfinder as lf
     ("1,250 acres terrain", 1250),
 ])
 def test_thousands_comma_acres_with_romance_word(text, acres):
-    assert lf.acres_from_text(text) == pytest.approx(acres)
+    assert acres_from_text(text) == pytest.approx(acres)

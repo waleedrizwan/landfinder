@@ -9,7 +9,7 @@ tools/test.sh -m "not e2e"   # creates .venv, installs requirements-dev.txt, run
 tools/test.sh                # everything, including the browser tests (needs Google Chrome)
 ```
 
-Everything lives in `landfinder.py`.
+The code is in `landfinder/`; the docstring of its `__init__.py` says what is where.
 
 ## Making a change
 

@@ -1,6 +1,6 @@
 import pytest
 
-import landfinder as lf
+from landfinder.text import ACRE_M2, acres_from_text
 
 
 @pytest.mark.parametrize("text, m2", [
@@ -9,4 +9,4 @@ import landfinder as lf
     ("1.250 m²", 1250),
 ])
 def test_dot_thousands_separator_in_square_metres(text, m2):
-    assert lf.acres_from_text(text) == pytest.approx(m2 / lf.ACRE_M2)
+    assert acres_from_text(text) == pytest.approx(m2 / ACRE_M2)

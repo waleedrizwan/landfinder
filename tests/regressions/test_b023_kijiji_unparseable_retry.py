@@ -1,6 +1,8 @@
 import types
 
-import landfinder as lf
+from landfinder.listings.store import Store
+from landfinder.scrape.search import search_id
+from landfinder.sources.kijiji import crawl_kijiji
 
 
 class LayoutChangedFetch:
@@ -14,13 +16,13 @@ class LayoutChangedFetch:
 
 def test_kijiji_unparseable_page_is_retried_on_rerun(workdir):
     a = types.SimpleNamespace(pages=5, listings=100, house_listings=100)
-    store = lf.Store()
+    store = Store()
     store.rates = {"USD": 1.0, "CAD": 1.4}
-    lf.crawl_kijiji(LayoutChangedFetch(), store, {"ontario": "k0l9004"}, a)
-    sid = lf.search_id("kijiji", "ontario", "land")
+    crawl_kijiji(LayoutChangedFetch(), store, {"ontario": "k0l9004"}, a)
+    sid = search_id("kijiji", "ontario", "land")
     assert store.searches[sid]["stop"] == "fetch failed"
     assert store.done == set()
     # a rerun must not treat the search as finished
-    store2 = lf.Store()
+    store2 = Store()
     assert (store2.searches.get(sid) or {}).get("stop") != "end of results"
     assert store2.done == set()

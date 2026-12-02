@@ -2,7 +2,7 @@
 
 Opens the URL in a background tab of the user's real Chrome (through Browser Harness), lets the agent work
 towards the goal, then prints what it did and the visible text of the page it ended on. Read-only checks
-only: this is for looking at listing sites, not for scraping them (landfinder.py does that with Playwright).
+only: this is for looking at listing sites, not for scraping them (the landfinder package does that).
 
     tools/browse.sh URL "goal"            # see tools/browse.sh for the uv invocation
     tools/browse.sh URL "goal" --json     # full final state as JSON (url, text, actions, history)

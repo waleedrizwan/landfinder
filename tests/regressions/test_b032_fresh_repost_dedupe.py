@@ -1,6 +1,6 @@
 import json
 
-import landfinder as lf
+from landfinder.output.report import build_outputs
 from conftest import FakeStore
 
 
@@ -17,7 +17,7 @@ def test_fresh_repost_survives_dedupe_against_stale_record(workdir):
     other = _rec("https://www.kijiji.ca/v/other", "2026-10-10T00:00:00")  # keeps the site cutoff at the new run
     other.update(title="Different parcel", price=9000)
     recs.append(other)
-    lf.build_outputs(FakeStore(recs), english=False)
+    build_outputs(FakeStore(recs), english=False)
     with open(workdir / "site" / "data.json") as f:
         urls = {row[8] for row in json.load(f)["rows"]}
     assert "https://www.kijiji.ca/v/new" in urls

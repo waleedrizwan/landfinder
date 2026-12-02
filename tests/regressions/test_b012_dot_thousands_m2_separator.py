@@ -1,6 +1,6 @@
 import pytest
 
-import landfinder as lf
+from landfinder.text import acres_from_text
 
 M2_PER_ACRE = 4046.8564224
 
@@ -12,5 +12,5 @@ M2_PER_ACRE = 4046.8564224
     ("Terrain 1.250,00 m²", 1250),
 ])
 def test_dot_thousands_separator_in_m2(text, m2):
-    got = lf.acres_from_text(text)
+    got = acres_from_text(text)
     assert got == pytest.approx(m2 / M2_PER_ACRE, rel=1e-3)
