@@ -1,5 +1,12 @@
 # landfinder: notes for Claude
 
+## Layout
+
+- `landfinder/` is all the code; the docstring of its `__init__.py` says what is where. Tests are `tests/test_<module>.py`.
+- `functions/` (password gate, visitor count) and `wrangler.toml` must stay in the root: that's where `wrangler pages deploy`
+  looks for them. Without `functions/` the site would be published with no password.
+- `data/`, `logs/`, `site/`, `results.csv`, `report.html` and `coverage.csv` are written by a run and aren't in git.
+
 ## Looking at websites
 
 Use `tools/browse.sh` (Jev Ultrafast, from `~/code/jev-ultrafast`), not the Claude in Chrome tools
