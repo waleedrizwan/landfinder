@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Retake the README screenshots (docs/screenshots/) from the current site/ build, in headless Chromium.
+"""Retake the README screenshots (docs/screenshots/) from the current site/ build, in headless Chrome
+(driven through browser-use).
 Run it after a scrape (or tools/rebuild_site.py) whenever the site's look changes:
   .venv/bin/python tools/screenshots.py
 """
-import functools, http.server, os, threading
-
-from playwright.sync_api import sync_playwright
+import functools, http.server, os, sys, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from chrome import Chrome  # noqa: E402
+
 SITE, OUT = os.path.join(ROOT, "site"), os.path.join(ROOT, "docs", "screenshots")
 # the disclaimer only shows on a first visit; the shots show the page as a returning visitor sees it
 QUIET = "try { localStorage.setItem('disclaimer', '1'); localStorage.setItem('counted', '1'); } catch (e) {}"
@@ -24,17 +26,16 @@ def serve():
     return server, "http://127.0.0.1:%d/" % server.server_port
 
 
-def open_page(browser, url, **context):
-    page = browser.new_context(**context).new_page()
-    page.add_init_script(QUIET)
+def open_page(page, url, width, height, scale=1, dark=False, mobile=False):
+    page.set_viewport(width, height, scale, mobile)
+    page.cdp("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "dark" if dark else "light"}])
     page.goto(url)
-    page.wait_for_function("!document.getElementById('count').classList.contains('loading')", timeout=60000)
-    page.wait_for_timeout(800)  # the rows' fade-in
-    return page
+    page.wait_for("!document.getElementById('count').classList.contains('loading')", timeout=60)
+    time.sleep(0.8)  # the rows' fade-in
 
 
 def shoot(page, name):
-    page.screenshot(path=os.path.join(OUT, name))
+    page.screenshot(os.path.join(OUT, name))
     print("wrote docs/screenshots/" + name)
 
 
@@ -42,31 +43,31 @@ def main():
     assert os.path.exists(os.path.join(SITE, "data.json")), "no site/ build: run a scrape or tools/rebuild_site.py first"
     os.makedirs(OUT, exist_ok=True)
     server, url = serve()
-    desktop = dict(viewport={"width": 1440, "height": 900}, color_scheme="light")
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch()
+    page = Chrome(["--window-size=1440,900"], headless=True)
+    try:
+        page.add_init_script(QUIET)
 
-        page = open_page(browser, url, **desktop)  # the list, cheapest first
+        open_page(page, url, 1440, 900)  # the list, cheapest first
         shoot(page, "list.png")
 
-        page.click("#t-map")  # every listing on the map
-        page.wait_for_timeout(3000)  # map tiles
+        page.evaluate("document.getElementById('t-map').click()")  # every listing on the map
+        time.sleep(3)  # map tiles
         shoot(page, "map.png")
 
-        page = open_page(browser, url, **desktop)  # filtered to one continent
-        page.click("#b-where")
-        page.locator("#tfcont label", has_text="Europe").first.click()
-        page.keyboard.press("Escape")
-        page.mouse.move(0, 0)  # no row hover highlight
+        open_page(page, url, 1440, 900)  # filtered to one continent
+        page.evaluate("document.getElementById('b-where').click()")
+        page.evaluate("[...document.querySelectorAll('#tfcont label')].find(l => l.textContent.includes('Europe')).click()")
+        page.press("Escape")
+        page.cdp("Input.dispatchMouseEvent", type="mouseMoved", x=0, y=0)  # no row hover highlight
         page.evaluate("scrollTo(0, 0)")
-        page.wait_for_timeout(800)
+        time.sleep(0.8)
         shoot(page, "europe.png")
 
-        page = open_page(browser, url, viewport={"width": 390, "height": 844}, device_scale_factor=2,
-                         color_scheme="dark", is_mobile=True, has_touch=True)
+        open_page(page, url, 390, 844, scale=2, dark=True, mobile=True)
         shoot(page, "phone.png")
-        browser.close()
-    server.shutdown()
+    finally:
+        page.close()
+        server.shutdown()
 
 
 if __name__ == "__main__":

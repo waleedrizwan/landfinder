@@ -1,12 +1,13 @@
-import re, sys
-from playwright.sync_api import sync_playwright
+import re, time
+from bs4 import BeautifulSoup
+import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from chrome import Chrome
 url = "https://www.landwatch.com/michigan-land-for-sale/sort-price-low-high"
-with sync_playwright() as p:
-    b = p.chromium.launch(channel="chrome", headless=False, args=["--disable-blink-features=AutomationControlled", "--window-position=-3000,-3000"])
-    pg = b.new_context(locale="en-US", viewport={"width": 1366, "height": 900}).new_page()
-    pg.goto(url, wait_until="domcontentloaded", timeout=60000); pg.wait_for_timeout(5000)
-    from bs4 import BeautifulSoup
-    soup = BeautifulSoup(pg.content(), "lxml")
+pg = Chrome(["--disable-blink-features=AutomationControlled", "--lang=en-US", "--window-position=-3000,-3000",
+             "--window-size=1366,900"])
+try:
+    pg.goto(url); time.sleep(5)
+    soup = BeautifulSoup(pg.html(), "lxml")
     cards = soup.select("div[data-qa-placard]")
     print("cards", len(cards))
     for c in cards[:8]:
@@ -15,4 +16,5 @@ with sync_playwright() as p:
         print(c.get_text(" | ", strip=True)[:300])
         for s in c.find_all("script", type="application/ld+json"):
             print("LD:", (s.string or "")[:600])
-    b.close()
+finally:
+    pg.close()
