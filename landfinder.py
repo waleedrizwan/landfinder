@@ -2292,7 +2292,7 @@ def build_outputs(store, english=True):
                     row[k] = round(row[k], 2)
             w.writerow(row)
     slim = [{k: r.get(k) for k in COLS if k not in ("lat", "lon", "scraped_at")} for r in recs]
-    tpl = open(os.path.join(HERE, "report_template.html")).read()
+    tpl = open(os.path.join(HERE, "templates", "report.html")).read()
     html = tpl.replace("/*DATA*/[]", json.dumps(slim).replace("</", "<\\/")).replace(
         "{{GENERATED}}", datetime.now().strftime("%Y-%m-%d %H:%M"))
     open(os.path.join(HERE, "report.html"), "w").write(html)
@@ -2319,8 +2319,8 @@ def site_codes(flags):
 
 
 TYPE_CODES = {"vacant land": "V", "building lot": "L", "farmland": "F", "forest": "T", "recreational": "R", "waterfront": "W",
-              "commercial": "C", "dacha plot": "G", "land with house": "B", "house": "H"}  # labels are in site_template.html
-TAG_CODES = {"ruin": "R", "castle": "K", "church": "C"}  # special_tags(); labels are in site_template.html
+              "commercial": "C", "dacha plot": "G", "land with house": "B", "house": "H"}  # labels are in templates/site.html
+TAG_CODES = {"ruin": "R", "castle": "K", "church": "C"}  # special_tags(); labels are in templates/site.html
 # where each site keeps the town: LandWatch in its address "[street, ]Deming, NM, 88030[, Luna County]", Kijiji before
 # the province or postal code, OLX before the region name ("Vila de Rei, Castelo Branco"), Mercado Libre before the
 # state ("Terranova Elite, Apodaca, Nuevo León"), Properstar on its own
@@ -2445,7 +2445,7 @@ def build_site(recs, rates):
             "populations": town_populations({(row[3], row[13]) for row in rows if row[13]})}
     with open(os.path.join(SITE, "data.json"), "w") as f:
         json.dump(data, f, separators=(",", ":"), allow_nan=False)
-    with open(os.path.join(HERE, "site_template.html")) as f:
+    with open(os.path.join(HERE, "templates", "site.html")) as f:
         html = f.read()
     with open(os.path.join(SITE, "index.html"), "w") as f:
         f.write(html)
