@@ -13,7 +13,7 @@ Every row links to the live listing.
 [![Tests](https://img.shields.io/github/actions/workflow/status/waleedrizwan/landfinder/tests.yml?branch=main&style=flat-square&label=tests)](https://github.com/waleedrizwan/landfinder/actions/workflows/tests.yml)
 [![Live site](https://img.shields.io/badge/live-cheapest--land.pages.dev-3d8fd6?style=flat-square)](https://cheapest-land.pages.dev)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2e8b4a?style=flat-square)](LICENSE)
-![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3776ab?style=flat-square&logo=python&logoColor=white)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776ab?style=flat-square&logo=python&logoColor=white)
 ![Sources](https://img.shields.io/badge/sources-11-6cc36c?style=flat-square)
 ![Updated daily](https://img.shields.io/badge/updated-daily-7a4b2a?style=flat-square)
 
@@ -44,8 +44,9 @@ Every row links to the live listing.
 
 ## 🚀 Quick start (macOS)
 
-Needs **Python 3.9+** and **Google Chrome**. Dependencies are listed in `requirements.txt`; `run.sh` installs them
-into `.venv` on first run.
+Needs **Python 3.11+** (`brew install python@3.12 python-tk@3.12`; the Mac's own `python3` is 3.9) and **Google Chrome**.
+Dependencies are listed in `requirements.txt`; `run.sh` installs them into `.venv` on first run. Chrome is driven
+through [browser-use](https://github.com/browser-use/browser-use).
 
 ```sh
 git clone https://github.com/waleedrizwan/landfinder.git
@@ -196,17 +197,17 @@ and size. The site shows the fullest one with "+2 similar" after the site name.
 
 | Source | Coverage | How it's fetched |
 |---|---|---|
-| [Properstar](https://www.properstar.com) | ~150 countries, land plots and houses, plus a castles search in each country | 🌐 real Chrome via Playwright (site has a bot check) |
-| [LandWatch](https://www.landwatch.com) | all 50 US states | 🌐 real Chrome via Playwright |
+| [Properstar](https://www.properstar.com) | ~150 countries, land plots and houses, plus a castles search in each country | 🌐 real Chrome via browser-use (site has a bot check) |
+| [LandWatch](https://www.landwatch.com) | all 50 US states | 🌐 real Chrome via browser-use |
 | [Zillow](https://www.zillow.com) | lots and land in all 50 US states | ⚡ plain HTTP requests |
 | [Kijiji](https://www.kijiji.ca) | every Canadian province/territory | ⚡ plain HTTP requests |
-| [REALTOR.ca](https://www.realtor.ca) | Canada's MLS: vacant land and houses, every province/territory | 🌐 real Chrome via Playwright: the map page's own listing API, called from inside the page |
+| [REALTOR.ca](https://www.realtor.ca) | Canada's MLS: vacant land and houses, every province/territory | 🌐 real Chrome via browser-use: the map page's own listing API, called from inside the page |
 | [OLX](https://www.olx.pl) | Poland, Ukraine, Romania, Portugal, Bulgaria, Kazakhstan, Uzbekistan | ⚡ OLX's JSON search API |
 | [Mercado Libre](https://inmuebles.mercadolibre.com.ar) | Argentina, Mexico | ⚡ plain HTTP requests |
-| [Encuentra24](https://www.encuentra24.com) | Costa Rica, Panama, Nicaragua, Honduras, Guatemala, El Salvador | 🌐 real Chrome via Playwright (Cloudflare blocks plain requests) |
-| [Immobiliare.it](https://www.immobiliare.it) | all of Italy | 🌐 real Chrome via Playwright |
+| [Encuentra24](https://www.encuentra24.com) | Costa Rica, Panama, Nicaragua, Honduras, Guatemala, El Salvador | 🌐 real Chrome via browser-use (Cloudflare blocks plain requests) |
+| [Immobiliare.it](https://www.immobiliare.it) | all of Italy | 🌐 real Chrome via browser-use |
 | [Ieichiba](https://www.ieichiba.com) (家いちば) | Japan: empty houses (akiya) and land sold by their owners | ⚡ plain HTTP requests |
-| [HOME'S akiya bank](https://www.homes.co.jp/akiyabank/) | Japan: municipal empty-house banks, all 47 prefectures | 🌐 real Chrome via Playwright |
+| [HOME'S akiya bank](https://www.homes.co.jp/akiyabank/) | Japan: municipal empty-house banks, all 47 prefectures | 🌐 real Chrome via browser-use |
 
 The source names for `--sources` are `properstar`, `castles`, `landwatch`, `zillow`, `kijiji`, `realtor`, `olx`, `mercadolibre`,
 `encuentra24`, `immobiliare`, `ieichiba` and `homes` (`ALL_SOURCES` in `landfinder.py`). The sites that answer plain
@@ -371,7 +372,7 @@ flowchart LR
 
 1. **Scrape.** Kijiji, OLX, Mercado Libre, Ieichiba and Zillow are fetched with `requests` (`Plain`), one thread
    each. Properstar (land, houses and castles), LandWatch, Immobiliare.it, Encuentra24 and HOME'S akiya bank are
-   loaded in real Chrome through Playwright (`Browser`), several windows at once, each taking the next search off a
+   loaded in real Chrome driven through browser-use (`Browser`, on top of `chrome.py`), several windows at once, each taking the next search off a
    shared queue (`run_pool`, `BROWSER_CRAWLERS`). Each source has a parser that turns a search page into records;
    `crawl_search` pages through the simpler ones until `search_pages` says the search has enough believable
    listings.
@@ -425,11 +426,11 @@ of real search pages in `tests/fixtures/` (contact details replaced).
 | `test_price_bands.py`, `test_more.py` | Spreading searches over price slices, and the places searched deeper (`--more`) |
 | `test_dashboard.py` | The live run data the dashboard window reads (`data/progress.json`), and its Stop button |
 | `regressions/` | One file per fixed bug, named after the bug and what broke (`test_b017_kijiji_block_page.py`), so it can't come back |
-| `test_e2e.py` | Builds the site from the fixtures and loads it in headless Chromium at 1440×900 and 390×844 (country filter, search, empty state, flagged listings, the map tab, the error message when `data.json` fails). If a `site/` build exists it is checked too. |
+| `test_e2e.py` | Builds the site from the fixtures and loads it in headless Chrome at 1440×900 and 390×844 (country filter, search, empty state, flagged listings, the map tab, the error message when `data.json` fails). If a `site/` build exists it is checked too. |
 
-The browser tests use Playwright's Chromium (`.venv/bin/playwright install chromium`); if that isn't installed
-they fall back to any headless shell already in the Playwright cache, and skip if there is none.
-CI runs the whole suite on Python 3.9 and 3.12 for every push and pull request (`.github/workflows/tests.yml`).
+The browser tests run your Google Chrome headless, through browser-use (set `LANDFINDER_CHROME` to use another
+Chrome or Chromium), and skip if there is none.
+CI runs the whole suite on Python 3.11 and 3.13 for every push and pull request (`.github/workflows/tests.yml`).
 When a site changes its markup, refresh the matching fixture by saving one search page and trimming it to a few
 listings; the parser tests show which fields are expected.
 
