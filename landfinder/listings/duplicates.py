@@ -67,17 +67,3 @@ def collapse_similar(recs):
         recs[best]["similar"] = len(members) - 1
         out.append(best)
     return [recs[i] for i in sorted(out)]
-
-
-KIJIJI_TITLE_MAX = 64  # Kijiji cuts titles off at this many characters
-
-
-def same_title(t1, raw1, t2, raw2, source):
-    """Normalized titles t1/t2 name the same listing: equal, or (Kijiji) one is the other cut off at 64 chars,
-    as in '(PID 123) Old Port Road, Nova Scotia' vs 'Lot (PID 123) Old Port Road, Nova Scot'."""
-    if t1 == t2:
-        return True
-    if source != "kijiji":
-        return False
-    (short, raw_short), long_ = ((t1, raw1), t2) if len(t1) < len(t2) else ((t2, raw2), t1)
-    return len(raw_short) >= KIJIJI_TITLE_MAX and long_.startswith(short)

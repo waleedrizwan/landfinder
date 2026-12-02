@@ -58,7 +58,6 @@ class Dashboard:
         self.f_mono = tkfont.nametofont("TkFixedFont").copy()
         self.f_mono.configure(size=11)
         self.stopped = False
-        self.hover_run = None
         self._build()
         self.refresh()
 
@@ -293,7 +292,6 @@ class Dashboard:
         self.history = history
         w, h = max(c.winfo_width(), 200), int(c.cget("height"))
         names = sorted({k for r in history for k in r.get("blocks", {})})
-        self.site_names = names
         top = max([1] + [sum(r.get("blocks", {}).values()) for r in history])
         n = max(len(history), 1)
         gap, pad = 4, 8

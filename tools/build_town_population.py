@@ -9,8 +9,7 @@ import gzip, os, re, sys
 
 CA_PROVINCES = {"01": "AB", "02": "BC", "03": "MB", "04": "NB", "05": "NL", "07": "NS", "08": "ON", "09": "PE",
                 "10": "QC", "11": "SK", "12": "YT", "13": "NT", "14": "NU"}
-LETTERS = re.compile(r"^[\s\w.'’()-]+$")  # names in Latin or Cyrillic letters, not other scripts
-FOREIGN_SCRIPT = re.compile(r"[^\u0000-ɏЀ-ӿḀ-ỿ\s.'’()-]")
+FOREIGN_SCRIPT = re.compile(r"[^\u0000-ɏЀ-ӿḀ-ỿ\s.'’()-]")  # a name in another script than Latin or Cyrillic
 
 out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "landfinder", "geo", "town_population.tsv.gz")
 n = 0

@@ -1,9 +1,9 @@
 """One row per parcel: reposts and copies are merged, different parcels aren't."""
-import csv, json, re
+import csv, json
 
 import pytest
 
-from landfinder.listings.duplicates import collapse_similar, same_title
+from landfinder.listings.duplicates import collapse_similar
 from landfinder.output.report import build_outputs
 from conftest import URL, FakeStore
 
@@ -43,20 +43,6 @@ def test_a_repost_stands_for_the_old_ad_it_replaces(workdir, rec, old, new):
     build_outputs(FakeStore(recs), english=False)
     with open(workdir / "site" / "data.json") as f:
         assert {row[URL] for row in json.load(f)["rows"]} == {"https://example.com/new", "https://example.com/other"}
-
-
-def test_same_title():
-    cut = "Lot (PID 70257423) Old Port Medway Road Beach Meadows, Nova Scot"
-    full = "(PID 70257423) Old Port Medway Road Beach Meadows, Nova Scotia"
-    norm = lambda s: re.sub(r"[^a-z0-9]", "", re.sub(r"^\s*lot\b", "", s.lower()))
-    assert same_title(norm(cut), cut, norm(full), full, "kijiji")
-    assert same_title(norm(full), full, norm(cut), cut, "kijiji")
-    # a short generic title is not a cut-off copy of a longer, different one
-    short, other = "$45,000 - Residential Lot for sale", "$45,000 - Residential Lot for sale in St-Joachim"
-    assert not same_title(norm(short), short, norm(other), other, "kijiji")
-    # the 64-character cut-off is a Kijiji thing only
-    assert not same_title(norm(cut), cut, norm(full), full, "properstar")
-    assert same_title("abc", "ABC", "abc", "abc", "properstar")
 
 
 def test_collapse_folds_realtor_and_kijiji_by_mls_number():
